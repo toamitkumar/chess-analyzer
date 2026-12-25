@@ -1,4 +1,5 @@
 const { Chess } = require('chess.js');
+const { phaseOfMove } = require('./game-phase');
 
 /**
  * BlunderCategorizer - Categorizes chess blunders by tactical theme, position type, and severity
@@ -17,13 +18,6 @@ class BlunderCategorizer {
       moderate: 300,   // 150-300 CP loss
       major: 500,      // 300-500 CP loss
       critical: 501    // 500+ CP loss
-    };
-
-    // Move number ranges for game phases
-    this.PHASE_RANGES = {
-      opening: { start: 1, end: 10 },
-      middlegame: { start: 11, end: 40 },
-      endgame: { start: 41, end: 999 }
     };
   }
 
@@ -63,9 +57,7 @@ class BlunderCategorizer {
    * Determine game phase based on move number
    */
   determinePhase(moveNumber) {
-    if (moveNumber <= this.PHASE_RANGES.opening.end) return 'opening';
-    if (moveNumber <= this.PHASE_RANGES.middlegame.end) return 'middlegame';
-    return 'endgame';
+    return phaseOfMove(moveNumber);
   }
 
   /**

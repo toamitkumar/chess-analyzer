@@ -16,7 +16,9 @@ const blunderRoutes = require('./blunder.routes');
 const healthRoutes = require('./health.routes');
 const dashboardRoutes = require('./dashboard.routes');
 const insightsRoutes = require('./insights.routes');
+const rateLimit = require('express-rate-limit');
 const UploadController = require('../controllers/upload.controller');
+const TournamentImportController = require('../controllers/tournament-import.controller');
 // TODO: Add other routes as they're created
 // const puzzleRoutes = require('./puzzle.routes');
 // const learningPathRoutes = require('./learningPath.routes');
@@ -35,6 +37,18 @@ function configureRoutes(middleware = {}) {
   // Create upload controller with shared analyzer (if available)
   const sharedAnalyzer = middleware.sharedAnalyzer ? middleware.sharedAnalyzer() : null;
   const uploadController = new UploadController(sharedAnalyzer);
+
+  // Tournament import. Every pasted PGN is checked, so it gets its own, higher limit;
+  // reading progress is not limited.
+  const importController = new TournamentImportController(sharedAnalyzer);
+  const importLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 150,
+    message: { error: 'Too many requests, please try again in a few minutes' }
+  });
+  router.post('/tournament-import/check', importLimiter, importController.check.bind(importController));
+  router.post('/tournament-import/start', importLimiter, importController.start.bind(importController));
+  router.get('/tournament-import/:id', importController.progress.bind(importController));
 
   // Mount standard routes
   router.use('/tournaments', tournamentRoutes);

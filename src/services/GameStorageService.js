@@ -19,6 +19,7 @@ const TacticalPatternDetector = require('./TacticalPatternDetector');
 const FreePieceDetector = require('./FreePieceDetector');
 const TacticalOpportunityService = require('./TacticalOpportunityService');
 const OpponentBlunderService = require('./OpponentBlunderService');
+const { storePhaseStats } = require('../models/game-phase');
 
 class GameStorageService {
   constructor(database = null, fileStorage = null) {
@@ -174,6 +175,8 @@ class GameStorageService {
       }
     }
 
+    await storePhaseStats(this.database, gameId, userColor, analysisData);
+
     console.log(`📊 Stored analysis for ${analysisData.length} positions`);
     if (tacticalOpportunities > 0) {
       console.log(`⚔️ Detected tactical opportunities in ${tacticalOpportunities} positions`);
@@ -193,13 +196,9 @@ class GameStorageService {
     // Calculate evaluation gain (how much better best move is than played move)
     let evalGain = centipawn_loss || 0;
 
-    // Use alternatives to get more accurate eval gain if available
-    if (alternatives && alternatives.length > 0 && centipawn_loss > 50) {
-      const bestAlt = alternatives[0];
-      const playedAlt = alternatives.find(a => a.move === move || a.moveUci === move);
-      if (bestAlt && playedAlt) {
-        evalGain = Math.max(0, bestAlt.evaluation - playedAlt.evaluation);
-      }
+    // The engine's own move has no loss. What it was worth is its lead over the second best.
+    if (move === best_move && alternatives?.length > 1) {
+      evalGain = Math.max(0, alternatives[0].evaluation - alternatives[1].evaluation);
     }
 
     // Detect tactical pattern

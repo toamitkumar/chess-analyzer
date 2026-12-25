@@ -40,9 +40,9 @@ describe('Migration Compatibility', () => {
 
     expect(migrations.length).toBeGreaterThan(0);
 
-    // Verify migrations are in order
-    for (let i = 0; i < migrations.length; i++) {
-      expect(migrations[i].version).toBe(i + 1);
+    // In order, none twice. Gaps are allowed: 20 and 21 exist only in databases made on another branch.
+    for (let i = 1; i < migrations.length; i++) {
+      expect(migrations[i].version).toBeGreaterThan(migrations[i - 1].version);
     }
 
     console.log(`✓ Successfully applied ${migrations.length} migrations`);

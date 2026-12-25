@@ -195,12 +195,12 @@ class TournamentManager {
   }
 
   // Get tournament by ID
-  async getTournamentById(tournamentId) {
+  async getTournamentById(tournamentId, userId) {
     if (!this.db) {
       await this.initialize();
     }
     
-    return await this.db.get('SELECT * FROM tournaments WHERE id = ?', [tournamentId]);
+    return await this.db.get('SELECT * FROM tournaments WHERE id = ? AND user_id = ?', [tournamentId, userId]);
   }
 
   // Update tournament game count

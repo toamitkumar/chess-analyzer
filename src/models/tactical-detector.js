@@ -217,7 +217,14 @@ class TacticalDetector {
     // ADR 006 Phase 2: CRITICAL - Mate detection
     // If the position after the move is a forced mate against the mover, it's ALWAYS a blunder
     // evalAfter is from mover's perspective, so negative mate = mate against mover
+    // Unless that mate was already there before the move: then nothing was lost by it
+    const alreadyMated = AnalysisConfig.isMateEvaluation(evalBefore) && evalBefore < 0;
+    if (alreadyMated) return null;
     if (AnalysisConfig.isMateEvaluation(evalAfter) && evalAfter < 0) {
+      // As on Lichess: a game that was already lost is not lost again
+      if (evalBefore < -AnalysisConfig.CLASSIFICATION.LOST_BEFORE_MATE) {
+        return { classification: 'inaccuracy', reason: 'mate_detection', details: 'Forced mate in a lost position', moveAccuracy, winProbDrop: 0 };
+      }
       return {
         classification: 'blunder',
         reason: 'mate_detection',
@@ -256,22 +263,7 @@ class TacticalDetector {
       }
     }
 
-    // SECONDARY: Tactical overrides (only for extreme cases where win% fails)
-    // These should be VERY rare and only catch obvious engine evaluation bugs
-    if (shouldClassify) {
-      const tacticalOverride = this._detectTacticalOverride(evalBefore, evalAfter, cpLoss, winProbDrop);
-      if (tacticalOverride.isBlunder) {
-        return {
-          classification: 'blunder',
-          reason: 'tactical_override',
-          details: tacticalOverride.reason,
-          moveAccuracy,
-          winProbDrop
-        };
-      }
-    }
-
-    // TERTIARY: Explicit tactical blunders (very conservative)
+    // SECONDARY: Explicit tactical blunders (very conservative)
     // Only if position is contestable AND no win% classification AND clear tactical pattern
     if (shouldClassify && winProbDrop < AnalysisConfig.CLASSIFICATION.WIN_PROB_MISTAKE && tacticalAnalysis.isTacticalBlunder) {
       // Only allow tactical override if it's a very clear pattern
@@ -295,7 +287,7 @@ class TacticalDetector {
       }
     }
 
-    // QUATERNARY: Missed opportunities (informational only, don't classify as errors)
+    // TERTIARY: Missed opportunities (informational only, don't classify as errors)
     if (tacticalAnalysis.hasMissedOpportunity) {
       return {
         classification: 'missed_opportunity',
@@ -307,44 +299,6 @@ class TacticalDetector {
     }
 
     return null; // Good move - no classification
-  }
-
-  /**
-   * Detect tactical overrides for moves that don't show win% drop but are tactical blunders
-   * EXTREMELY CONSERVATIVE: Only for clear engine evaluation bugs
-   * Should be very rare (< 1% of moves)
-   * @private
-   */
-  static _detectTacticalOverride(evalBefore, evalAfter, cpLoss, winProbDrop) {
-    // Pattern 1: Massive CP loss with no win% drop (clear evaluation bug)
-    // Only trigger for truly massive losses that make no sense
-    if (cpLoss >= 200 && winProbDrop < 2) {
-      return {
-        isBlunder: true,
-        reason: `Evaluation bug: ${cpLoss} CP loss but only ${winProbDrop.toFixed(1)}% win drop`
-      };
-    }
-
-    // Pattern 2: Mate-level position deterioration
-    // Only trigger when going from equal to mate-level disadvantage
-    if (Math.abs(evalBefore) <= 50 && Math.abs(evalAfter) >= 500 && cpLoss >= 200) {
-      return {
-        isBlunder: true,
-        reason: `Critical deterioration: Equal → mate-level (${cpLoss} CP loss)`
-      };
-    }
-
-    // Pattern 3: Throwing away winning position completely
-    // Only trigger for massive advantage squandering
-    if (evalBefore >= 500 && cpLoss >= 300 && winProbDrop < 5) {
-      return {
-        isBlunder: true,
-        reason: `Winning advantage thrown away: ${cpLoss} CP loss in winning position`
-      };
-    }
-
-    // All other cases: trust win probability calculation
-    return { isBlunder: false };
   }
 }
 

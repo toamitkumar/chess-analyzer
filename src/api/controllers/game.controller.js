@@ -13,6 +13,7 @@
 
 const { getDatabase } = require('../../models/database');
 const AccuracyCalculator = require('../../models/accuracy-calculator');
+const { phaseStats } = require('../../models/game-phase');
 
 class GameController {
   /**
@@ -388,38 +389,10 @@ class GameController {
         });
       }
       
-      // Divide game into phases
-      const totalMoves = analysis.length;
-      const openingEnd = Math.min(20, Math.floor(totalMoves * 0.3));
-      const middlegameEnd = Math.floor(totalMoves * 0.7);
-      
-      const openingMoves = analysis.slice(0, openingEnd);
-      const middlegameMoves = analysis.slice(openingEnd, middlegameEnd);
-      const endgameMoves = analysis.slice(middlegameEnd);
+      const phases = phaseStats(analysis, game.user_color);
 
-      const isPlayerWhite = game.user_color === 'white';
-
-      const getPlayerMoves = (moves) => moves.filter(move =>
-        (isPlayerWhite && move.move_number % 2 === 1) ||
-        (!isPlayerWhite && move.move_number % 2 === 0)
-      );
-      
-      const playerOpeningMoves = getPlayerMoves(openingMoves);
-      const playerMiddlegameMoves = getPlayerMoves(middlegameMoves);
-      const playerEndgameMoves = getPlayerMoves(endgameMoves);
-      
-      // Use AccuracyCalculator for consistent accuracy calculation
-      const calculatePhaseAccuracy = (moves) => {
-        if (moves.length === 0) return 0;
-        const avgCPL = moves.reduce((sum, move) => sum + move.centipawn_loss, 0) / moves.length;
-        return Math.max(0, Math.min(100, 100 - (avgCPL / 3))); // Same formula as AccuracyCalculator
-      };
-      
-      const openingAccuracy = calculatePhaseAccuracy(playerOpeningMoves);
-      const middlegameAccuracy = calculatePhaseAccuracy(playerMiddlegameMoves);
-      const endgameAccuracy = calculatePhaseAccuracy(playerEndgameMoves);
-      
       const getPhaseDescription = (accuracy, blunders) => {
+        if (accuracy === null) return 'The game ended before this phase';
         if (accuracy >= 90) return `Excellent play, very precise moves`;
         if (accuracy >= 80) return `Good performance with minor inaccuracies`;
         if (blunders > 0) return `${blunders} major mistake${blunders > 1 ? 's' : ''} in this phase`;
@@ -466,16 +439,16 @@ class GameController {
       
       res.json({
         opening: {
-          accuracy: Math.round(openingAccuracy),
-          description: getPhaseDescription(openingAccuracy, openingBlunders)
+          accuracy: phases.opening.accuracy ?? 0,
+          description: getPhaseDescription(phases.opening.accuracy, openingBlunders)
         },
         middlegame: {
-          accuracy: Math.round(middlegameAccuracy),
-          description: getPhaseDescription(middlegameAccuracy, middlegameBlunders)
+          accuracy: phases.middlegame.accuracy ?? 0,
+          description: getPhaseDescription(phases.middlegame.accuracy, middlegameBlunders)
         },
         endgame: {
-          accuracy: Math.round(endgameAccuracy),
-          description: getPhaseDescription(endgameAccuracy, endgameBlunders)
+          accuracy: phases.endgame.accuracy ?? 0,
+          description: getPhaseDescription(phases.endgame.accuracy, endgameBlunders)
         }
       });
     } catch (error) {

@@ -23,3 +23,6 @@ frontend/.angular/cache/
 blunder.json
 test-migrations.js
 data/lichess_puzzles.csv.bz2
+
+# Games and database of the Docker setup
+chess-data/

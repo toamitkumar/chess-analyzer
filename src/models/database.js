@@ -1,13 +1,14 @@
 const path = require('path');
 const fs = require('fs');
 const db = require('../config/database');
-const { TARGET_PLAYER } = require('../config/app-config');
+const AccuracyCalculator = require('./accuracy-calculator');
+const { loadResults, summarise } = require('../services/results');
 
 class Database {
   constructor() {
     // Use different database for testing vs development
     const isTestEnvironment = process.env.NODE_ENV === 'test';
-    const dbFileName = isTestEnvironment ? 'chess_analysis_test.db' : 'chess-analysis.db';
+    const dbFileName = isTestEnvironment ? `${process.env.TEST_DATABASE || 'chess_analysis_test'}.db` : 'chess-analysis.db';
     this.dbPath = path.join(__dirname, '../../data', dbFileName);
     this.db = db; // Use the dual database layer
     this.usePostgres = !!process.env.DATABASE_URL;
@@ -248,6 +249,18 @@ class Database {
       'SELECT id FROM games WHERE content_hash = ? AND user_id = ?',
       [contentHash, userId]
     );
+  }
+
+  /**
+   * Callback-style access, as used by TacticalOpportunityService and OpponentBlunderService.
+   */
+  getDb() {
+    return {
+      run: (sql, params, callback) => this.run(sql, params).then(
+        result => callback.call({ lastID: result.id }, null), callback
+      ),
+      all: (sql, params, callback) => this.all(sql, params).then(rows => callback(null, rows), callback)
+    };
   }
 
   // Tournament operations
@@ -506,9 +519,9 @@ class Database {
   async insertPhaseStats(gameId, statsData) {
     const params = [
       gameId,
-      statsData.openingAccuracy || 0,
-      statsData.middlegameAccuracy || 0,
-      statsData.endgameAccuracy || 0,
+      statsData.openingAccuracy ?? null,
+      statsData.middlegameAccuracy ?? null,
+      statsData.endgameAccuracy ?? null,
       statsData.openingBlunders || 0,
       statsData.middlegameBlunders || 0,
       statsData.endgameBlunders || 0,
@@ -583,90 +596,49 @@ class Database {
     `);
   }
 
+  /**
+   * Totals for one login, split by the colour that player had (games.user_color).
+   * Only the player's own moves count: odd entries are White's, even ones Black's.
+   */
   async getPerformanceMetrics(tournamentId = null, userId = 'default_user') {
-    // Get player-specific statistics for configured target player
-    const playerName = TARGET_PLAYER;
+    const filter = tournamentId ? 'AND g.tournament_id = ?' : '';
+    const params = tournamentId ? [userId, tournamentId] : [userId];
 
-    // Build WHERE clause for tournament and user filtering
-    const tournamentFilter = tournamentId ? 'AND tournament_id = ?' : '';
-    const params = tournamentId
-      ? [userId, playerName, playerName, playerName, playerName, playerName, playerName, playerName, playerName, tournamentId]
-      : [userId, playerName, playerName, playerName, playerName, playerName, playerName, playerName, playerName];
-
-    const playerStats = await this.get(`
-      SELECT
-        COUNT(*) as total_games,
-        -- Games as white
-        COUNT(CASE WHEN white_player = ? THEN 1 END) as games_as_white,
-        COUNT(CASE WHEN white_player = ? AND result = '1-0' THEN 1 END) as wins_as_white,
-        -- Games as black
-        COUNT(CASE WHEN black_player = ? THEN 1 END) as games_as_black,
-        COUNT(CASE WHEN black_player = ? AND result = '0-1' THEN 1 END) as wins_as_black,
-        -- Overall wins
-        COUNT(CASE WHEN (white_player = ? AND result = '1-0')
-                     OR (black_player = ? AND result = '0-1') THEN 1 END) as total_wins
-      FROM games
-      WHERE user_id = ? AND (white_player = ? OR black_player = ?) ${tournamentFilter}
-    `, params);
-
-    // Get analysis statistics for target player only
-    const analysisParams = tournamentId ? [userId, playerName, playerName, tournamentId] : [userId, playerName, playerName];
-    const analysisStats = await this.get(`
-      SELECT
-        COUNT(*) as total_moves,
-        COUNT(CASE WHEN is_blunder = TRUE THEN 1 END) as total_blunders,
-        COALESCE(SUM(centipawn_loss), 0) as total_centipawn_loss
+    // Results come from every round, also those without a PGN
+    const entries = (await loadResults(this, userId)).filter(entry => !tournamentId || entry.id === Number(tournamentId));
+    const results = summarise(entries.flatMap(entry => entry.rounds));
+    const moveRows = await this.all(`
+      SELECT g.user_color AS color, COUNT(*) AS moves,
+        COUNT(CASE WHEN a.is_blunder = TRUE THEN 1 END) AS blunders,
+        COALESCE(SUM(a.centipawn_loss), 0) AS loss
       FROM analysis a
       JOIN games g ON a.game_id = g.id
-      WHERE g.user_id = ? AND (g.white_player = ? OR g.black_player = ?) ${tournamentFilter}
-    `, analysisParams);
+      WHERE g.user_id = ? ${filter}
+        AND ((g.user_color = 'white' AND a.move_number % 2 = 1)
+          OR (g.user_color = 'black' AND a.move_number % 2 = 0))
+      GROUP BY g.user_color
+    `, params);
 
-    const totalGames = playerStats.total_games || 0;
-    const gamesAsWhite = playerStats.games_as_white || 0;
-    const winsAsWhite = playerStats.wins_as_white || 0;
-    const gamesAsBlack = playerStats.games_as_black || 0;
-    const winsAsBlack = playerStats.wins_as_black || 0;
-    const totalMoves = analysisStats.total_moves || 0;
-    const totalBlunders = analysisStats.total_blunders || 0;
-    const totalCentipawnLoss = analysisStats.total_centipawn_loss || 0;
-
-    // Calculate win rates based on player's performance in each color
-    const whiteWinRate = gamesAsWhite > 0 ? Math.round((winsAsWhite / gamesAsWhite) * 100) : 0;
-    const blackWinRate = gamesAsBlack > 0 ? Math.round((winsAsBlack / gamesAsBlack) * 100) : 0;
-    
-    // Calculate overall win rate
-    const totalWins = winsAsWhite + winsAsBlack;
-    const overallWinRate = totalGames > 0 ? Math.round((totalWins / totalGames) * 100) : 0;
-    
-    // Calculate accuracy based on centipawn loss (same as analyzer)
-    let avgAccuracy = 0;
-    if (totalMoves > 0 && totalCentipawnLoss > 0) {
-      const averageCentipawnLoss = totalCentipawnLoss / totalMoves;
-      avgAccuracy = Math.max(0, Math.min(100, 100 - (averageCentipawnLoss / 25)));
-    } else if (totalMoves > 0) {
-      // Fallback to blunder-based calculation if no centipawn data
-      const nonBlunderMoves = totalMoves - totalBlunders;
-      avgAccuracy = Math.round((nonBlunderMoves / totalMoves) * 100);
-    }
+    // PostgreSQL returns counts as text
+    const totalsFor = color => {
+      const game = results[color];
+      const move = moveRows.find(row => row.color === color) || {};
+      return {
+        games: game.games, wins: game.wins, draws: game.draws,
+        moves: Number(move.moves) || 0, blunders: Number(move.blunders) || 0, loss: Number(move.loss) || 0
+      };
+    };
+    const winRate = t => (t.games > 0 ? Math.round((t.wins / t.games) * 100) : 0);
+    const accuracy = t => (t.moves > 0 ? AccuracyCalculator.calculateAccuracy(t.loss / t.moves) : 0);
+    const white = totalsFor('white');
+    const black = totalsFor('black');
+    const overall = Object.fromEntries(Object.keys(white).map(key => [key, white[key] + black[key]]));
+    const summary = t => ({ games: t.games, draws: t.draws, winRate: winRate(t), avgAccuracy: accuracy(t), blunders: t.blunders });
 
     return {
-      white: {
-        games: totalGames,
-        winRate: whiteWinRate,
-        avgAccuracy: Math.round(avgAccuracy),
-        blunders: totalBlunders
-      },
-      black: {
-        games: totalGames,
-        winRate: blackWinRate,
-        avgAccuracy: Math.round(avgAccuracy),
-        blunders: totalBlunders
-      },
-      overall: {
-        avgAccuracy: Math.round(avgAccuracy),
-        totalBlunders: totalBlunders,
-        overallWinRate: overallWinRate
-      }
+      white: summary(white),
+      black: summary(black),
+      overall: { avgAccuracy: accuracy(overall), totalBlunders: overall.blunders, overallWinRate: winRate(overall) }
     };
   }
 

@@ -71,7 +71,8 @@ describe('TournamentController', () => {
     // Mock file storage
     mockFileStorage = {
       listTournamentFiles: jest.fn(),
-      listTournamentFolders: jest.fn()
+      listTournamentFolders: jest.fn(),
+      sanitizeFolderName: name => name.replace(/ /g, '_')
     };
     getFileStorage.mockReturnValue(mockFileStorage);
   });
@@ -193,7 +194,7 @@ describe('TournamentController', () => {
 
       await tournamentController.getById(mockReq, mockRes);
 
-      expect(mockTournamentManager.getTournamentById).toHaveBeenCalledWith(1);
+      expect(mockTournamentManager.getTournamentById).toHaveBeenCalledWith(1, mockReq.userId);
       expect(mockTournamentManager.getTournamentStats).toHaveBeenCalledWith(1, 'test-user-123');
       expect(mockRes.json).toHaveBeenCalledWith({
         ...mockTournament,
@@ -393,7 +394,7 @@ describe('TournamentController', () => {
 
       await tournamentController.getFiles(mockReq, mockRes);
 
-      expect(mockTournamentManager.getTournamentById).toHaveBeenCalledWith(1);
+      expect(mockTournamentManager.getTournamentById).toHaveBeenCalledWith(1, mockReq.userId);
       expect(mockFileStorage.listTournamentFiles).toHaveBeenCalledWith('Test Tournament');
       expect(mockRes.json).toHaveBeenCalledWith(mockFiles);
     });
@@ -419,14 +420,16 @@ describe('TournamentController', () => {
   });
 
   describe('listFolders()', () => {
-    it('should return tournament folders', async () => {
-      const mockFolders = ['tournament1', 'tournament2', 'tournament3'];
+    it('should return only the folders of the logged-in user', async () => {
+      const mockFolders = [{ name: 'My_Open' }, { name: 'Other_Open' }];
+      mockTournamentManager.getAllTournaments.mockResolvedValue([{ name: 'My Open' }]);
       mockFileStorage.listTournamentFolders.mockReturnValue(mockFolders);
 
       await tournamentController.listFolders(mockReq, mockRes);
 
       expect(mockFileStorage.listTournamentFolders).toHaveBeenCalled();
-      expect(mockRes.json).toHaveBeenCalledWith(mockFolders);
+      expect(mockTournamentManager.getAllTournaments).toHaveBeenCalledWith(mockReq.userId);
+      expect(mockRes.json).toHaveBeenCalledWith([{ name: 'My_Open' }]);
     });
 
     it('should return empty array on error', async () => {

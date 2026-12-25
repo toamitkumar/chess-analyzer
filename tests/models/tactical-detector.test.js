@@ -332,6 +332,17 @@ describe('TacticalDetector', () => {
         expect(result.reason).toBe('mate_detection');
       });
 
+      test('only a game that was not lost yet can be lost by allowing mate; a won game stays won', () => {
+        const none = { isTacticalBlunder: false };
+        expect(TacticalDetector.classifyMoveWithTactics(50, none, -1200, -10000, 500).classification).toBe('inaccuracy');
+        expect(TacticalDetector.classifyMoveWithTactics(50, none, -807, -10000, 500).classification).toBe('blunder');
+        expect(TacticalDetector.classifyMoveWithTactics(99, none, 1200, 850, 350)).toBeNull();
+      });
+
+      test('a move is no blunder when the forced mate was already there', () => {
+        expect(TacticalDetector.classifyMoveWithTactics(100, { isTacticalBlunder: false }, -10000, -10000, 0)).toBeNull();
+      });
+
       it('Game 4 Move 56 (Ka7 - Mate in 3): should be blunder', () => {
         // This is the critical bug from ADR 006
         // Black moved Ka7, allowing forced mate in 3

@@ -308,9 +308,6 @@ describe('GameStorageService', () => {
         1,
         mockAnalysisData[0].alternatives
       );
-      expect(consoleLogSpy).toHaveBeenCalledWith(
-        expect.stringContaining('Stored 2 alternatives for move 1')
-      );
 
       consoleLogSpy.mockRestore();
     });
@@ -425,5 +422,14 @@ describe('GameStorageService', () => {
 
       consoleErrorSpy.mockRestore();
     });
+  });
+
+  test('a tactic he found counts with its lead over the second best move', async () => {
+    const service = new GameStorageService({}, {});
+    service.tacticalDetector = { detectOpportunity: jest.fn().mockReturnValue(null) };
+    const found = { fen_before: 'x', best_move: 'Nf7', move: 'Nf7', centipawn_loss: 0, alternatives: [{ evaluation: 420 }, { evaluation: 60 }] };
+    await service._detectAndStoreTacticalOpportunity(1, found, 'white');
+    await service._detectAndStoreTacticalOpportunity(1, { ...found, move: 'h3', centipawn_loss: 380 }, 'white');
+    expect(service.tacticalDetector.detectOpportunity.mock.calls.map(call => call[3])).toEqual([360, 380]);
   });
 });

@@ -51,6 +51,7 @@ interface BlunderDashboardData {
           <div>
             <h1 class="text-2xl sm:text-3xl lg:text-4xl font-bold text-gradient tracking-tight mb-2">Chess Insights</h1>
             <p class="text-sm sm:text-base text-muted-foreground">Deep analysis of your playing patterns and performance</p>
+            <p *ngIf="phaseDistribution" class="text-sm text-muted-foreground">Based on the {{ phaseDistribution.totalGames }} games with a PGN.</p>
           </div>
 
           <!-- Color Filter -->
@@ -123,7 +124,7 @@ interface BlunderDashboardData {
                 <div class="flex items-center justify-between p-2 sm:p-3 rounded-lg bg-card/50 border border-border/30">
                   <span class="font-medium text-sm sm:text-base text-foreground">Overall</span>
                   <div class="text-right">
-                    <span class="text-xl sm:text-2xl font-bold text-gradient">{{ accuracyByResult.overall.accuracy | number:'1.1-1' }}%</span>
+                    <span class="text-xl sm:text-2xl font-bold text-gradient">{{ accuracyByResult.overall.games ? (accuracyByResult.overall.accuracy | number:'1.0-0') + '%' : '–' }}</span>
                     <span class="text-xs text-muted-foreground ml-1 sm:ml-2">({{ accuracyByResult.overall.games }})</span>
                   </div>
                 </div>
@@ -134,7 +135,7 @@ interface BlunderDashboardData {
                     <span class="font-medium text-sm sm:text-base text-success">Wins</span>
                   </div>
                   <div class="text-right">
-                    <span class="text-lg sm:text-xl font-bold text-success">{{ accuracyByResult.wins.accuracy | number:'1.1-1' }}%</span>
+                    <span class="text-lg sm:text-xl font-bold text-success">{{ accuracyByResult.wins.games ? (accuracyByResult.wins.accuracy | number:'1.0-0') + '%' : '–' }}</span>
                     <span class="text-xs text-muted-foreground ml-1 sm:ml-2">({{ accuracyByResult.wins.games }})</span>
                   </div>
                 </div>
@@ -145,7 +146,7 @@ interface BlunderDashboardData {
                     <span class="font-medium text-sm sm:text-base text-muted-foreground">Draws</span>
                   </div>
                   <div class="text-right">
-                    <span class="text-lg sm:text-xl font-bold">{{ accuracyByResult.draws.accuracy | number:'1.1-1' }}%</span>
+                    <span class="text-lg sm:text-xl font-bold">{{ accuracyByResult.draws.games ? (accuracyByResult.draws.accuracy | number:'1.0-0') + '%' : '–' }}</span>
                     <span class="text-xs text-muted-foreground ml-1 sm:ml-2">({{ accuracyByResult.draws.games }})</span>
                   </div>
                 </div>
@@ -156,7 +157,7 @@ interface BlunderDashboardData {
                     <span class="font-medium text-sm sm:text-base text-destructive">Losses</span>
                   </div>
                   <div class="text-right">
-                    <span class="text-lg sm:text-xl font-bold text-destructive">{{ accuracyByResult.losses.accuracy | number:'1.1-1' }}%</span>
+                    <span class="text-lg sm:text-xl font-bold text-destructive">{{ accuracyByResult.losses.games ? (accuracyByResult.losses.accuracy | number:'1.0-0') + '%' : '–' }}</span>
                     <span class="text-xs text-muted-foreground ml-1 sm:ml-2">({{ accuracyByResult.losses.games }})</span>
                   </div>
                 </div>
@@ -185,7 +186,7 @@ interface BlunderDashboardData {
                 <div class="space-y-2">
                   <div class="flex items-center justify-between">
                     <span class="font-medium text-sm sm:text-base text-foreground">Opening</span>
-                    <span class="text-base sm:text-lg font-bold text-chart-1">{{ accuracyByPhase.opening.accuracy | number:'1.1-1' }}%</span>
+                    <span class="text-base sm:text-lg font-bold text-chart-1">{{ accuracyByPhase.opening.gamesWithData ? (accuracyByPhase.opening.accuracy | number:'1.1-1') + '%' : '–' }}</span>
                   </div>
                   <div class="relative h-2 sm:h-3 w-full overflow-hidden rounded-full bg-muted/50">
                     <div class="h-full bg-gradient-to-r from-chart-1 to-chart-1/80 rounded-full transition-all duration-1000"
@@ -197,7 +198,7 @@ interface BlunderDashboardData {
                 <div class="space-y-2">
                   <div class="flex items-center justify-between">
                     <span class="font-medium text-sm sm:text-base text-foreground">Middlegame</span>
-                    <span class="text-base sm:text-lg font-bold text-chart-2">{{ accuracyByPhase.middlegame.accuracy | number:'1.1-1' }}%</span>
+                    <span class="text-base sm:text-lg font-bold text-chart-2">{{ accuracyByPhase.middlegame.gamesWithData ? (accuracyByPhase.middlegame.accuracy | number:'1.1-1') + '%' : '–' }}</span>
                   </div>
                   <div class="relative h-2 sm:h-3 w-full overflow-hidden rounded-full bg-muted/50">
                     <div class="h-full bg-gradient-to-r from-chart-2 to-chart-2/80 rounded-full transition-all duration-1000"
@@ -209,7 +210,7 @@ interface BlunderDashboardData {
                 <div class="space-y-2">
                   <div class="flex items-center justify-between">
                     <span class="font-medium text-sm sm:text-base text-foreground">Endgame</span>
-                    <span class="text-base sm:text-lg font-bold text-chart-3">{{ accuracyByPhase.endgame.accuracy | number:'1.1-1' }}%</span>
+                    <span class="text-base sm:text-lg font-bold text-chart-3">{{ accuracyByPhase.endgame.gamesWithData ? (accuracyByPhase.endgame.accuracy | number:'1.1-1') + '%' : '–' }}</span>
                   </div>
                   <div class="relative h-2 sm:h-3 w-full overflow-hidden rounded-full bg-muted/50">
                     <div class="h-full bg-gradient-to-r from-chart-3 to-chart-3/80 rounded-full transition-all duration-1000"

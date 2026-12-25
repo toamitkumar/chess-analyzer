@@ -11,6 +11,7 @@ const TrendCalculator = require('../models/trend-calculator');
 const HeatmapCalculator = require('../models/HeatmapCalculator');
 const AccuracyCalculator = require('../models/accuracy-calculator');
 const BlunderService = require('./BlunderService');
+const { loadResults, summarise } = require('./results');
 
 class DashboardService {
   constructor({ database = null, trendCalculator = null, heatmapCalculator = null, blunderService = null } = {}) {
@@ -36,50 +37,12 @@ class DashboardService {
       FROM games WHERE user_id = ? ORDER BY created_at ASC
     `, [userId]);
 
-    let totalWins = 0, totalLosses = 0, totalDraws = 0;
-    let whiteWins = 0, whiteLosses = 0, whiteDraws = 0, whiteGames = 0;
-    let blackWins = 0, blackLosses = 0, blackDraws = 0, blackGames = 0;
-    let totalBlunders = 0, totalCentipawnLoss = 0, totalMoves = 0;
-
+    const blunders = { white: 0, black: 0 };
     for (const game of games) {
-      const isPlayerWhite = game.user_color === 'white';
-      const isPlayerBlack = game.user_color === 'black';
-
-      if (isPlayerWhite) whiteGames++;
-      if (isPlayerBlack) blackGames++;
-
-      if (game.result === '1/2-1/2') {
-        totalDraws++;
-        if (isPlayerWhite) whiteDraws++;
-        if (isPlayerBlack) blackDraws++;
-      } else if ((isPlayerWhite && game.result === '1-0') || (isPlayerBlack && game.result === '0-1')) {
-        totalWins++;
-        if (isPlayerWhite) whiteWins++;
-        if (isPlayerBlack) blackWins++;
-      } else {
-        totalLosses++;
-        if (isPlayerWhite) whiteLosses++;
-        if (isPlayerBlack) blackLosses++;
+      if (game.user_color in blunders) {
+        blunders[game.user_color] += await this.blunderService.getBlunderCountForGame(game.id, game.user_color);
       }
-
-      const analysis = await this.database.all(`
-        SELECT centipawn_loss, move_number FROM analysis WHERE game_id = ? ORDER BY move_number
-      `, [game.id]);
-
-      const playerMoves = analysis.filter(move =>
-        (isPlayerWhite && move.move_number % 2 === 1) || (isPlayerBlack && move.move_number % 2 === 0)
-      );
-
-      const blunderCount = await this.blunderService.getBlunderCountForGame(game.id, game.user_color);
-      totalBlunders += blunderCount;
-      totalCentipawnLoss += playerMoves.reduce((sum, move) => sum + (move.centipawn_loss || 0), 0);
-      totalMoves += playerMoves.length;
     }
-
-    const totalGames = games.length;
-    const overallWinRate = totalGames > 0 ? Math.round((totalWins / totalGames) * 100) : 0;
-    const whiteWinRate = whiteGames > 0 ? Math.round((whiteWins / whiteGames) * 100) : 0;
-    const blackWinRate = blackGames > 0 ? Math.round((blackWins / blackGames) * 100) : 0;
 
     const gamesWithAnalysis = [];
     for (const game of games) {
@@ -97,71 +60,69 @@ class DashboardService {
 
     const avgAccuracy = AccuracyCalculator.calculateOverallAccuracy(gamesWithAnalysis, 'user');
 
+    // Results count every round, also those without a PGN; blunders and accuracy need the moves
+    const { total, white, black } = summarise((await loadResults(this.database, userId)).flatMap(entry => entry.rounds));
+    const winRate = ({ wins, games: played }) => (played > 0 ? Math.round((wins / played) * 100) : 0);
+    const forColor = (result, color) => ({
+      games: result.games, wins: result.wins, losses: result.losses, draws: result.draws,
+      winRate: winRate(result), avgAccuracy, blunders: blunders[color]
+    });
     return {
-      overall: { overallWinRate, avgAccuracy, totalGames, totalBlunders },
-      white: { games: whiteGames, wins: whiteWins, losses: whiteLosses, draws: whiteDraws, winRate: whiteWinRate, avgAccuracy, blunders: Math.round(totalBlunders * (whiteGames / totalGames)) },
-      black: { games: blackGames, wins: blackWins, losses: blackLosses, draws: blackDraws, winRate: blackWinRate, avgAccuracy, blunders: Math.round(totalBlunders * (blackGames / totalGames)) }
+      overall: { overallWinRate: winRate(total), avgAccuracy, totalGames: total.games, totalBlunders: blunders.white + blunders.black },
+      white: forColor(white, 'white'),
+      black: forColor(black, 'black')
     };
   }
 
+  /** Average centipawn loss of his own moves, per game with a PGN, oldest first. */
+  async ownLossPerGame(userId, tournamentId = null) {
+    const rows = await this.database.all(`
+      SELECT g.id, g.date, g.created_at, g.result, g.time_class, AVG(a.centipawn_loss) AS loss, COUNT(a.id) AS moves
+      FROM games g JOIN analysis a ON a.game_id = g.id
+      WHERE g.user_id = ? ${tournamentId ? 'AND g.tournament_id = ?' : ''}
+        AND ((g.user_color = 'white' AND a.move_number % 2 = 1) OR (g.user_color = 'black' AND a.move_number % 2 = 0))
+      GROUP BY g.id ORDER BY g.date, g.id
+    `, tournamentId ? [userId, tournamentId] : [userId]);
+    return rows.map(row => ({ ...row, loss: Number(row.loss) || 0, moves: Number(row.moves) }));
+  }
+
   /**
-   * Get weekly performance trends
+   * Trends, separately for classical, rapid and blitz, because FIDE rates them separately.
+   * The rating comes from the tournaments, so events without a PGN count too;
+   * the centipawn loss needs the moves. The top level is the class he played most.
    */
   async getTrendsData(userId) {
-    const games = await this.database.all(`
-      SELECT g.*, AVG(a.centipawn_loss) as avgCentipawnLoss, COUNT(a.id) as moveCount
-      FROM games g LEFT JOIN analysis a ON g.id = a.game_id
-      WHERE g.user_id = ? GROUP BY g.id ORDER BY g.date ASC
-    `, [userId]);
+    const entries = (await loadResults(this.database, userId)).filter(entry => entry.rounds.length).reverse();
+    if (entries.length === 0) return null;
+    const losses = await this.ownLossPerGame(userId);
 
-    if (games.length === 0) return null;
-
-    const trendGames = games.map(game => {
-      const isWhite = game.user_color === 'white';
+    const byTimeClass = [...new Set(entries.map(entry => entry.timeClass))].map(timeClass => {
+      const own = entries.filter(entry => entry.timeClass === timeClass);
+      const ratingProgression = this.trendCalculator.calculateRatingProgression(own.map(entry => ({
+        date: entry.startDate || entry.rounds[0].date,
+        playerRating: entry.player?.rating || entry.rounds.find(round => round.ownRating)?.ownRating
+      })));
+      const centipawnTrend = this.trendCalculator.calculateCentipawnLossTrend(losses
+        .filter(game => (game.time_class || null) === timeClass)
+        .map(game => ({ date: game.date || String(game.created_at), avgCentipawnLoss: Math.round(game.loss), moveCount: game.moves })));
+      const rounds = own.reduce((sum, entry) => sum + entry.results.total.games, 0);
       return {
-        date: new Date(game.date || game.created_at),
-        playerRating: isWhite ? game.white_elo : game.black_elo,
-        opponentRating: isWhite ? game.black_elo : game.white_elo,
-        whiteElo: game.white_elo,
-        blackElo: game.black_elo,
-        result: game.result,
-        avgCentipawnLoss: game.avgCentipawnLoss || 0,
-        moveCount: game.moveCount || 0,
-        moves: []
+        timeClass, rounds, ratingProgression, centipawnTrend,
+        summary: { ...this.trendCalculator.generateTrendSummary(ratingProgression, centipawnTrend), totalGames: rounds }
       };
-    });
+    }).sort((a, b) => b.rounds - a.rounds);
 
-    const ratingProgression = this.trendCalculator.calculateRatingProgression(trendGames);
-    const centipawnTrend = this.trendCalculator.calculateCentipawnLossTrend(trendGames);
-
-    return {
-      ratingProgression,
-      centipawnTrend,
-      summary: this.trendCalculator.generateTrendSummary(ratingProgression, centipawnTrend),
-      lastUpdated: new Date().toISOString()
-    };
+    return { ...byTimeClass[0], byTimeClass, lastUpdated: new Date().toISOString() };
   }
 
   /**
-   * Get rating progression trend
+   * His rating in each round, with the time class it belongs to
    */
   async getRatingTrends(tournamentId, userId) {
-    const games = await this.database.all(`
-      SELECT g.id, g.date, g.white_elo, g.black_elo, g.user_color
-      FROM games g WHERE g.user_id = ? ${tournamentId ? 'AND g.tournament_id = ?' : ''} ORDER BY g.date ASC
-    `, tournamentId ? [userId, tournamentId] : [userId]);
-
-    const ratedGames = games.filter(game => {
-      const playerRating = game.user_color === 'white' ? game.white_elo : game.black_elo;
-      return playerRating && playerRating > 0;
-    });
-
+    const entries = (await loadResults(this.database, userId)).filter(entry => !tournamentId || entry.id === tournamentId).reverse();
+    const rounds = entries.flatMap(entry => entry.rounds.map(round => ({ ...round, timeClass: entry.timeClass }))).filter(round => round.ownRating);
     return {
-      data: ratedGames.map((game, index) => ({
-        gameNumber: index + 1,
-        rating: game.user_color === 'white' ? game.white_elo : game.black_elo,
-        date: game.date
-      }))
+      data: rounds.map((round, index) => ({ gameNumber: index + 1, rating: round.ownRating, date: round.date, timeClass: round.timeClass }))
     };
   }
 
@@ -169,16 +130,10 @@ class DashboardService {
    * Get centipawn loss progression trend
    */
   async getCentipawnLossTrends(tournamentId, userId) {
-    const games = await this.database.all(`
-      SELECT g.id, AVG(a.centipawn_loss) as avg_centipawn_loss
-      FROM games g JOIN analysis a ON g.id = a.game_id
-      WHERE g.user_id = ? ${tournamentId ? 'AND g.tournament_id = ?' : ''} GROUP BY g.id ORDER BY g.date ASC
-    `, tournamentId ? [userId, tournamentId] : [userId]);
-
+    const games = await this.ownLossPerGame(userId, tournamentId);
     return {
       data: games.map((game, index) => ({
-        gameNumber: index + 1,
-        avgCentipawnLoss: Math.round(game.avg_centipawn_loss || 0)
+        gameNumber: index + 1, avgCentipawnLoss: Math.round(game.loss), date: game.date, timeClass: game.time_class || null
       }))
     };
   }
@@ -206,12 +161,12 @@ class DashboardService {
    * Get games list with opening detection
    */
   async getGamesList(userId, limit = 50, tournamentId = null) {
-    const tournamentFilter = tournamentId ? 'WHERE tournament_id = ?' : '';
-    const params = tournamentId ? [tournamentId] : [];
+    const tournamentFilter = tournamentId ? 'AND tournament_id = ?' : '';
+    const params = tournamentId ? [userId, tournamentId] : [userId];
 
     const games = await this.database.all(`
       SELECT id, white_player, black_player, result, date, event, white_elo, black_elo, moves_count, created_at, pgn_content
-      FROM games ${tournamentFilter} ORDER BY created_at DESC LIMIT ?
+      FROM games WHERE user_id = ? ${tournamentFilter} ORDER BY created_at DESC LIMIT ?
     `, [...params, limit]);
 
     const gamesWithOpenings = await Promise.all(games.map(async (game) => {

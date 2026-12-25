@@ -34,7 +34,7 @@ describe('TournamentResolutionService', () => {
 
       expect(result.tournament).toEqual(mockTournament);
       expect(result.wasAssigned).toBe(true);
-      expect(mockTournamentManager.getTournamentById).toHaveBeenCalledWith(1);
+      expect(mockTournamentManager.getTournamentById).toHaveBeenCalledWith(1, userId);
       expect(mockTournamentManager.processPGNForTournament).not.toHaveBeenCalled();
     });
 
@@ -116,10 +116,10 @@ describe('TournamentResolutionService', () => {
 
       mockTournamentManager.getTournamentById.mockResolvedValue(mockTournament);
 
-      const result = await service.getTournamentById(1);
+      const result = await service.getTournamentById(1, 'user1');
 
       expect(result).toEqual(mockTournament);
-      expect(mockTournamentManager.getTournamentById).toHaveBeenCalledWith(1);
+      expect(mockTournamentManager.getTournamentById).toHaveBeenCalledWith(1, 'user1');
     });
 
     it('should return null when tournament not found', async () => {

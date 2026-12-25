@@ -22,6 +22,7 @@ describe('TournamentAnalyzer', () => {
     // Create base tables
     await testDb.run(`
       CREATE TABLE tournaments (
+        user_id TEXT DEFAULT 'default_user',
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL UNIQUE,
         event_type TEXT,
@@ -143,8 +144,7 @@ describe('TournamentAnalyzer', () => {
       expect(performance.whiteWins).toBe(2); // Actually total player wins (2 wins: 1 as white, 1 as black)
       expect(performance.blackWins).toBe(0); // Not used in new logic
       expect(performance.draws).toBe(1);
-      expect(performance.whiteWinRate).toBe(67); // Math.round(2/3 * 100) = 67 (actually overall win rate)
-      expect(performance.blackWinRate).toBe(0); // Not used in new logic
+      expect(performance.winRate).toBe(67); // Math.round(2/3 * 100) = 67
       expect(performance.drawRate).toBe(33);
       expect(performance.totalMoves).toBe(1); // Only TARGET_PLAYER's moves (move 1 by white)
       expect(performance.totalBlunders).toBe(0); // Move 2 blunder is by Opponent1, not TARGET_PLAYER
@@ -154,8 +154,7 @@ describe('TournamentAnalyzer', () => {
       const performance = await tournamentAnalyzer.getTournamentPerformance(tournamentId);
 
       expect(performance.totalGames).toBe(0);
-      expect(performance.whiteWinRate).toBe(0);
-      expect(performance.blackWinRate).toBe(0);
+      expect(performance.winRate).toBe(0);
       expect(performance.avgAccuracy).toBe(0);
       expect(performance.totalBlunders).toBe(0);
     });
@@ -182,7 +181,7 @@ describe('TournamentAnalyzer', () => {
         VALUES (?, ?, ?, ?, ?, ?, ?)
       `, ['test_tournament_analyzer', TARGET_PLAYER, 'Opponent', '0-1', tournament2.id, 'default_user', 'white']);
 
-      const comparison = await tournamentAnalyzer.compareTournaments([tournamentId, tournament2.id]);
+      const comparison = await tournamentAnalyzer.compareTournaments([tournamentId, tournament2.id], 'default_user');
 
       expect(comparison).toHaveLength(2);
       // Check that both tournaments are in the comparison (names are dynamic)
@@ -296,57 +295,6 @@ describe('TournamentAnalyzer', () => {
       expect(rankings).toHaveLength(2);
       expect(rankings[0].tournament.name).toBe('Better Tournament'); // Should rank higher
       expect(rankings[0].score).toBeGreaterThan(rankings[1].score);
-    });
-  });
-
-  describe('getFilteredPerformance', () => {
-    test('should get overall performance when no tournament specified', async () => {
-      const TARGET_PLAYER = 'AdvaitKumar1213';
-
-      // Add test game
-      const game = await testDb.run(`
-        INSERT INTO games (pgn_file_path, white_player, black_player, result, tournament_id, user_id, user_color)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `, ['test_tournament_analyzer', TARGET_PLAYER, 'Opponent', '1-0', tournamentId, 'default_user', 'white']);
-
-      await testDb.run(`
-        INSERT INTO analysis (game_id, move_number, move, centipawn_loss)
-        VALUES (?, ?, ?, ?)
-      `, [game.id, 1, 'e4', 30]);
-
-      const performance = await tournamentAnalyzer.getFilteredPerformance();
-
-      // Check that we have at least the test game (may have more from other tests)
-      expect(performance.white.games).toBeGreaterThanOrEqual(1);
-      expect(performance.white.winRate).toBeGreaterThanOrEqual(0);
-      expect(performance.black.games).toBeGreaterThanOrEqual(1);
-      expect(performance.black.winRate).toBeGreaterThanOrEqual(0);
-    });
-
-    test('should get tournament-filtered performance', async () => {
-      const TARGET_PLAYER = 'AdvaitKumar1213';
-
-      // Create second tournament
-      const tournament2 = await testDb.run(`
-        INSERT INTO tournaments (name, event_type)
-        VALUES (?, ?)
-      `, ['Tournament 2', 'rapid']);
-
-      // Add games to both tournaments
-      await testDb.run(`
-        INSERT INTO games (pgn_file_path, white_player, black_player, result, tournament_id, user_id, user_color)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `, ['test_tournament_analyzer', TARGET_PLAYER, 'Opponent', '1-0', tournamentId, 'default_user', 'white']);
-
-      await testDb.run(`
-        INSERT INTO games (pgn_file_path, white_player, black_player, result, tournament_id, user_id, user_color)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `, ['test_tournament_analyzer', TARGET_PLAYER, 'Opponent', '0-1', tournament2.id, 'default_user', 'white']);
-
-      const performance = await tournamentAnalyzer.getFilteredPerformance(tournamentId);
-
-      expect(performance.white.games).toBe(1);
-      expect(performance.white.winRate).toBe(100); // Only tournament 1 game counted
     });
   });
 

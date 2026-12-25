@@ -14,7 +14,7 @@ require('dotenv').config();
  * - In development: Read from environment variable or use default
  * - In production: Get from authenticated user session
  */
-const TARGET_PLAYER = process.env.TARGET_PLAYER || 'AdvaitKumar1213';
+const TARGET_PLAYER = process.env.TARGET_PLAYER || 'player';
 
 /**
  * API Configuration

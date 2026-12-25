@@ -8,6 +8,8 @@
  */
 
 const { getDatabase } = require('../models/database');
+const AccuracyCalculator = require('../models/accuracy-calculator');
+const { phaseOfHalfMove } = require('../models/game-phase');
 const TacticalOpportunityService = require('./TacticalOpportunityService');
 const OpponentBlunderService = require('./OpponentBlunderService');
 
@@ -23,17 +25,14 @@ class InsightsService {
    * @returns {Promise<Object>} Accuracy stats grouped by result
    */
   async getAccuracyByResult(userId, color = null) {
+    // All his moves of a group count equally, as in the accuracy on the dashboard
     let query = `
-      SELECT 
-        g.result,
-        g.user_color,
-        COUNT(*) as games,
-        AVG(ps.opening_accuracy) as avg_opening,
-        AVG(ps.middlegame_accuracy) as avg_middlegame,
-        AVG(ps.endgame_accuracy) as avg_endgame
+      SELECT g.result, g.user_color, COUNT(DISTINCT g.id) AS games,
+        COUNT(*) AS moves, COALESCE(SUM(a.centipawn_loss), 0) AS loss
       FROM games g
-      LEFT JOIN phase_stats ps ON g.id = ps.game_id
+      JOIN analysis a ON a.game_id = g.id
       WHERE g.user_id = ?
+        AND ((g.user_color = 'white' AND a.move_number % 2 = 1) OR (g.user_color = 'black' AND a.move_number % 2 = 0))
     `;
     const params = [userId];
 
@@ -46,39 +45,21 @@ class InsightsService {
 
     const rows = await this.database.all(query, params);
 
-    const results = {
-      overall: { games: 0, accuracy: 0 },
-      wins: { games: 0, accuracy: 0 },
-      draws: { games: 0, accuracy: 0 },
-      losses: { games: 0, accuracy: 0 }
-    };
-
-    let totalGames = 0;
-    let totalAccuracy = 0;
-
+    const groups = { overall: [], wins: [], draws: [], losses: [] };
     for (const row of rows) {
-      const isPlayerWhite = row.user_color === 'white';
-      const avgAccuracy = this._calculateOverallAccuracy(row.avg_opening, row.avg_middlegame, row.avg_endgame);
-
-      let category;
-      if (row.result === '1/2-1/2') {
-        category = 'draws';
-      } else if ((isPlayerWhite && row.result === '1-0') || (!isPlayerWhite && row.result === '0-1')) {
-        category = 'wins';
-      } else {
-        category = 'losses';
-      }
-
-      results[category].games += row.games;
-      results[category].accuracy = avgAccuracy;
-      totalGames += row.games;
-      totalAccuracy += avgAccuracy * row.games;
+      const won = (row.user_color === 'white') === (row.result === '1-0');
+      groups.overall.push(row);
+      groups[row.result === '1/2-1/2' ? 'draws' : won ? 'wins' : 'losses'].push(row);
     }
 
-    results.overall.games = totalGames;
-    results.overall.accuracy = totalGames > 0 ? Math.round((totalAccuracy / totalGames) * 10) / 10 : 0;
-
-    return results;
+    const sum = (group, key) => group.reduce((total, row) => total + Number(row[key]), 0);
+    return Object.fromEntries(Object.entries(groups).map(([name, group]) => {
+      const moves = sum(group, 'moves');
+      return [name, {
+        games: sum(group, 'games'),
+        accuracy: moves > 0 ? AccuracyCalculator.calculateAccuracy(sum(group, 'loss') / moves) : 0
+      }];
+    }));
   }
 
   /**
@@ -103,7 +84,7 @@ class InsightsService {
       params.push(color);
     }
 
-    const games = await this.database.all(query, params);
+    const games = (await this.database.all(query, params)).filter(game => game.total_moves);
 
     const distribution = {
       totalGames: games.length,
@@ -115,13 +96,7 @@ class InsightsService {
     };
 
     for (const game of games) {
-      const totalMoves = game.total_moves || 0;
-      let phase;
-      if (totalMoves <= 20) phase = 'opening';
-      else if (totalMoves <= 60) phase = 'middlegame';
-      else phase = 'endgame';
-
-      distribution.overall[phase].count++;
+      distribution.overall[phaseOfHalfMove(game.total_moves)].count++;
     }
 
     const total = distribution.totalGames || 1;
@@ -252,12 +227,6 @@ class InsightsService {
   }
 
   // Private helpers
-
-  _calculateOverallAccuracy(opening, middlegame, endgame) {
-    const phases = [opening, middlegame, endgame].filter(v => v != null);
-    if (phases.length === 0) return 0;
-    return Math.round((phases.reduce((a, b) => a + b, 0) / phases.length) * 10) / 10;
-  }
 
   async _getOpeningPerformanceFromPGN(userId, limit, color) {
     const openingDetector = require('../models/opening-detector');

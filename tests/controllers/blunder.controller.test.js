@@ -34,7 +34,9 @@ describe('BlunderController', () => {
 
     // Create mock BlunderService
     mockBlunderService = {
-      getBlundersForUser: jest.fn()
+      getBlundersForUser: jest.fn(),
+      getBlunderTimeline: jest.fn().mockResolvedValue([]),
+      getMonthlyTrend: jest.fn().mockResolvedValue(null)
     };
     BlunderService.mockImplementation(() => mockBlunderService);
 
@@ -487,55 +489,20 @@ describe('BlunderController', () => {
   });
 
   describe('getTimeline()', () => {
-    it('should return blunder timeline grouped by date', async () => {
-      const mockTimeline = [
-        { date: '2024-01-15', count: 3, avgLoss: 250 },
-        { date: '2024-01-14', count: 1, avgLoss: 180 }
-      ];
-      mockDb.all.mockResolvedValue(mockTimeline);
-
-      await blunderController.getTimeline(mockReq, mockRes);
-
-      expect(mockDb.all).toHaveBeenCalledWith(
-        expect.stringContaining('GROUP BY DATE(bd.created_at)'),
-        ['test-user-123']
-      );
-      expect(mockRes.json).toHaveBeenCalledWith({
-        data: mockTimeline.map(row => ({
-          date: row.date,
-          count: row.count,
-          avgLoss: Math.round(row.avgLoss)
-        })),
-        totalDays: 2
-      });
-    });
-
-    it('should filter timeline by date range', async () => {
+    it('should return the timeline of the service', async () => {
+      const timeline = [{ date: '2024-01-15', count: 3, avgLoss: 250 }, { date: '2024-01-14', count: 1, avgLoss: 180 }];
+      mockBlunderService.getBlunderTimeline.mockResolvedValue(timeline);
       mockReq.query.startDate = '2024-01-01';
       mockReq.query.endDate = '2024-01-31';
-      mockDb.all.mockResolvedValue([]);
 
       await blunderController.getTimeline(mockReq, mockRes);
 
-      expect(mockDb.all).toHaveBeenCalledWith(
-        expect.stringContaining('AND DATE(bd.created_at) >= ?'),
-        ['test-user-123', '2024-01-01', '2024-01-31']
-      );
-    });
-
-    it('should handle empty timeline', async () => {
-      mockDb.all.mockResolvedValue([]);
-
-      await blunderController.getTimeline(mockReq, mockRes);
-
-      expect(mockRes.json).toHaveBeenCalledWith({
-        data: [],
-        totalDays: 0
-      });
+      expect(mockBlunderService.getBlunderTimeline).toHaveBeenCalledWith('test-user-123', '2024-01-01', '2024-01-31');
+      expect(mockRes.json).toHaveBeenCalledWith({ data: timeline, totalDays: 2 });
     });
 
     it('should handle database errors', async () => {
-      mockDb.all.mockRejectedValue(new Error('Database error'));
+      mockBlunderService.getBlunderTimeline.mockRejectedValue(new Error('Database error'));
 
       await blunderController.getTimeline(mockReq, mockRes);
 
@@ -550,8 +517,7 @@ describe('BlunderController', () => {
         { method: 'getByPhase', setup: () => { mockReq.params.phase = 'opening'; } },
         { method: 'getByTheme', setup: () => { mockReq.params.theme = 'fork'; } },
         { method: 'getUnlearned', setup: () => {} },
-        { method: 'getDashboard', setup: () => {} },
-        { method: 'getTimeline', setup: () => {} }
+        { method: 'getDashboard', setup: () => {} }
       ];
 
       for (const { method, setup } of testMethods) {

@@ -13,6 +13,14 @@ const { getTournamentManager } = require('../../models/tournament-manager');
 const { getTournamentAnalyzer } = require('../../models/tournament-analyzer');
 const { getFileStorage } = require('../../models/file-storage');
 const AccuracyCalculator = require('../../models/accuracy-calculator');
+const { buildReport } = require('../../services/report');
+const { renderCoachPage } = require('../../services/coach-page');
+
+/** Months come as 2026-06; the database writes dates as 2026.06.05. Anything else is ignored. */
+function periodOf({ from, to }) {
+  const month = value => (/^\d{4}-\d{2}$/.test(value) ? value.replace('-', '.') : null);
+  return { from: month(from), to: month(to) };
+}
 
 class TournamentController {
   /**
@@ -99,6 +107,34 @@ class TournamentController {
   }
 
   /**
+   * Results, months, openings and phases per time class. from and to are months (2026-06), both included.
+   * GET /api/tournaments/report?from=&to=
+   */
+  async getReport(req, res) {
+    try {
+      res.json(await buildReport(getDatabase(), req.userId, periodOf(req.query)));
+    } catch (error) {
+      console.error('Tournament report API error:', error);
+      res.status(500).json({ error: 'Failed to load the results' });
+    }
+  }
+
+  /**
+   * The same report as one web page without scripts, to send to a coach
+   * GET /api/tournaments/coach-page?from=&to=&hideOpponents=true
+   */
+  async getCoachPage(req, res) {
+    try {
+      const report = await buildReport(getDatabase(), req.userId, periodOf(req.query));
+      if (!report.classes.length) return res.status(404).json({ error: 'There is no tournament in this period.' });
+      res.attachment('index.html').type('html').send(renderCoachPage(report, { hideOpponents: req.query.hideOpponents === 'true' }));
+    } catch (error) {
+      console.error('Coach page API error:', error);
+      res.status(500).json({ error: 'The coach page could not be made' });
+    }
+  }
+
+  /**
    * Get tournament by ID with stats
    * GET /api/tournaments/:id
    */
@@ -113,7 +149,7 @@ class TournamentController {
         throw new Error('Tournament manager not initialized');
       }
 
-      const tournament = await tournamentManager.getTournamentById(tournamentId);
+      const tournament = await tournamentManager.getTournamentById(tournamentId, req.userId);
 
       if (!tournament) {
         return res.status(404).json({ error: 'Tournament not found' });
@@ -358,7 +394,7 @@ class TournamentController {
       console.log('🏆 [TOURNAMENT CONTROLLER] Tournament rankings requested');
 
       const tournamentAnalyzer = getTournamentAnalyzer();
-      const rankings = await tournamentAnalyzer.rankTournaments();
+      const rankings = await tournamentAnalyzer.rankTournaments(req.userId);
 
       res.json(rankings);
     } catch (error) {
@@ -379,7 +415,7 @@ class TournamentController {
       const tournamentManager = getTournamentManager();
       const fileStorage = getFileStorage();
 
-      const tournament = await tournamentManager.getTournamentById(tournamentId);
+      const tournament = await tournamentManager.getTournamentById(tournamentId, req.userId);
       if (!tournament) {
         return res.status(404).json({ error: 'Tournament not found' });
       }
@@ -401,7 +437,9 @@ class TournamentController {
       console.log('📁 [TOURNAMENT CONTROLLER] Tournament folders list requested');
 
       const fileStorage = getFileStorage();
-      const folders = fileStorage.listTournamentFolders();
+      const tournaments = await getTournamentManager().getAllTournaments(req.userId);
+      const own = new Set(tournaments.map(t => fileStorage.sanitizeFolderName(t.name)));
+      const folders = fileStorage.listTournamentFolders().filter(folder => own.has(folder.name));
 
       res.json(folders);
     } catch (error) {

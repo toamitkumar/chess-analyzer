@@ -10,6 +10,7 @@
 
 const { createClient } = require('@supabase/supabase-js');
 const { getDatabase } = require('../models/database');
+const { isMockAuth, mockRequireAuth } = require('./mock-auth');
 
 // Initialize Supabase client
 // These environment variables should be set in .env:
@@ -21,7 +22,9 @@ const supabaseApiKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_P
 
 let supabase = null;
 
-if (supabaseUrl && supabaseApiKey) {
+if (isMockAuth()) {
+  console.warn('⚠️  AUTH_MODE=mock: login is switched off, everyone who can open this app is the same user.');
+} else if (supabaseUrl && supabaseApiKey) {
   supabase = createClient(supabaseUrl, supabaseApiKey);
 } else {
   console.warn('⚠️  Supabase credentials not configured. Authentication will be disabled.');
@@ -32,6 +35,8 @@ if (supabaseUrl && supabaseApiKey) {
  * Verifies Supabase JWT token and attaches userId to request
  */
 async function requireAuth(req, res, next) {
+  if (isMockAuth()) return mockRequireAuth(req, res, next);
+
   try {
     if (!supabase) {
       return res.status(500).json({
@@ -85,6 +90,8 @@ async function requireAuth(req, res, next) {
  * If token is present, validates it and attaches user; otherwise continues without user
  */
 async function optionalAuth(req, res, next) {
+  if (isMockAuth()) return mockRequireAuth(req, res, next);
+
   try {
     if (!supabase) {
       req.userId = null;

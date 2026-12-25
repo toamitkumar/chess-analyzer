@@ -6,6 +6,9 @@
 
 // Must mock PGNUploadService BEFORE requiring the controller
 jest.mock('../../src/services/PGNUploadService');
+jest.mock('../../src/models/database', () => ({
+  getDatabase: () => ({ get: async (sql, [id]) => (id === 'test-user-123' ? { username: 'LoginName' } : undefined) })
+}));
 
 const UploadController = require('../../src/api/controllers/upload.controller');
 const PGNUploadService = require('../../src/services/PGNUploadService');
@@ -260,7 +263,7 @@ describe('UploadController', () => {
           termination: 'Normal',
           playerColor: 'white',
           moves: '1. e4 e5 2. Nf3 Nc6 3. Bb5 1-0',
-          targetPlayer: 'AdvaitKumar1213' // From TARGET_PLAYER constant
+          targetPlayer: 'LoginName' // whoever is logged in
         }),
         'test-user-123'
       );
@@ -286,7 +289,7 @@ describe('UploadController', () => {
       expect(mockUploadService.processManualEntry).toHaveBeenCalledWith(
         expect.objectContaining({
           customField: 'customValue',
-          targetPlayer: 'AdvaitKumar1213'
+          targetPlayer: 'LoginName'
         }),
         'test-user-123'
       );

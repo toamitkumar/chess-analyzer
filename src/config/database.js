@@ -11,7 +11,7 @@ const pgPool = usePostgres ? new Pool({
 
 // SQLite setup (for development and testing)
 const isTestEnvironment = process.env.NODE_ENV === 'test';
-const dbFileName = isTestEnvironment ? 'chess_analysis_test.db' : 'chess-analysis.db';
+const dbFileName = isTestEnvironment ? `${process.env.TEST_DATABASE || 'chess_analysis_test'}.db` : 'chess-analysis.db';
 const sqliteDb = !usePostgres ? new sqlite3.Database(`./data/${dbFileName}`, (err) => {
   if (err) {
     console.error('Error opening SQLite database:', err);

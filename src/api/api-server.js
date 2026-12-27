@@ -14,6 +14,7 @@ const { getTournamentAnalyzer } = require('../models/tournament-analyzer');
 const { API_CONFIG } = require('../config/app-config');
 const { checkAccessCode } = require('../middleware/access-code');
 const { requireAuth } = require('../middleware/supabase-auth');
+const { isMockAuth, localOnly } = require('../middleware/mock-auth');
 
 // Import route configuration function
 const configureRoutes = require('./routes');
@@ -90,8 +91,14 @@ async function initializeServices() {
   }
 }
 
+// With mock login there is no token to protect the data, so refuse other sites and addresses
+app.use(localOnly);
+
 // CORS middleware
 app.use((req, res, next) => {
+  // and other websites open in the same browser must not be able to read the answers
+  if (isMockAuth()) return next();
+
   res.header('Access-Control-Allow-Origin', '*');
   res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Access-Code');
@@ -108,6 +115,11 @@ app.use(express.static(path.join(__dirname, '../../frontend/dist/chess-analyzer'
 app.use(express.json({ limit: '10mb' }));
 app.use(express.text({ limit: '10mb', type: 'text/plain' }));
 
+// Tells the frontend which login to use. Public, and also used as the container health check
+app.get('/api/auth/mode', (req, res) => {
+  res.json({ mode: isMockAuth() ? 'mock' : 'supabase' });
+});
+
 // Authentication middleware
 // Require authentication for all API endpoints except health check
 app.use('/api/health', (req, res, next) => next()); // Skip auth for health check
@@ -115,11 +127,6 @@ app.use('/api/*', requireAuth);
 
 // NOTE: API routes are configured AFTER services initialize in startServer()
 // This ensures sharedAnalyzer is ready before routes are created
-
-// Performance data cache
-let performanceCache = null;
-let performanceCacheTimestamp = null;
-
 
 app.get('/api/heatmap', async (req, res) => {
   try {
@@ -148,112 +155,6 @@ app.get('/api/heatmap', async (req, res) => {
     res.status(500).json({ error: 'Failed to generate heatmap data' });
   }
 });
-
-// Helper functions for cache updates
-async function updatePerformanceCacheWithGames(analyzedGames) {
-  try {
-    const validGames = analyzedGames.filter(g => g.analysis && typeof g.analysis.accuracy === 'number');
-    if (validGames.length === 0) return;
-    
-    const whiteGames = validGames.filter(g => g.result === '1-0' || g.result === '0-1' || g.result === '1/2-1/2');
-    const blackGames = validGames.filter(g => g.result === '1-0' || g.result === '0-1' || g.result === '1/2-1/2');
-    
-    const whiteWins = validGames.filter(g => g.result === '1-0').length;
-    const blackWins = validGames.filter(g => g.result === '0-1').length;
-    
-    const avgAccuracy = validGames.reduce((sum, g) => sum + g.analysis.accuracy, 0) / validGames.length;
-    const totalBlunders = validGames.reduce((sum, g) => {
-      const blunders = g.analysis.blunders;
-      return sum + (Array.isArray(blunders) ? blunders.length : (typeof blunders === 'number' ? blunders : 0));
-    }, 0);
-    
-    // Update performance cache
-    performanceCache = {
-      white: {
-        games: whiteGames.length,
-        winRate: whiteGames.length > 0 ? Math.round((whiteWins / whiteGames.length) * 100) : 0,
-        avgAccuracy: Math.round(avgAccuracy),
-        blunders: Math.round(totalBlunders / 2) // Approximate white blunders
-      },
-      black: {
-        games: blackGames.length,
-        winRate: blackGames.length > 0 ? Math.round((blackWins / blackGames.length) * 100) : 0,
-        avgAccuracy: Math.round(avgAccuracy),
-        blunders: Math.round(totalBlunders / 2) // Approximate black blunders
-      },
-      overall: {
-        avgAccuracy: Math.round(avgAccuracy),
-        totalBlunders: totalBlunders
-      }
-    };
-    performanceCacheTimestamp = Date.now();
-    
-    console.log(`📊 Performance cache updated with ${validGames.length} analyzed games`);
-  } catch (error) {
-    console.error('Error updating performance cache:', error);
-  }
-}
-
-async function updateHeatmapCacheWithGames(analyzedGames) {
-  try {
-    const validGames = analyzedGames.filter(g => g.analysis && g.analysis.blunders);
-    if (validGames.length === 0) return;
-    
-    // Extract blunder squares from all games
-    const blunderSquares = {};
-    
-    validGames.forEach(game => {
-      // Use fullAnalysis to get individual move data with blunders
-      if (game.analysis.fullAnalysis && Array.isArray(game.analysis.fullAnalysis)) {
-        game.analysis.fullAnalysis.forEach(moveAnalysis => {
-          if (moveAnalysis.is_blunder) {
-            // Extract square from move notation (simplified)
-            const square = extractSquareFromMove(moveAnalysis.move);
-            if (square) {
-              if (!blunderSquares[square]) {
-                blunderSquares[square] = { count: 0, severity: 0 };
-              }
-              blunderSquares[square].count++;
-              blunderSquares[square].severity += Math.abs(moveAnalysis.centipawn_loss || 100);
-            }
-          }
-        });
-      }
-    });
-    
-    // Generate heatmap data with real blunder information
-    const heatmapData = [];
-    for (let rank = 7; rank >= 0; rank--) {
-      for (let file = 0; file < 8; file++) {
-        const square = String.fromCharCode(97 + file) + (rank + 1);
-        const blunderData = blunderSquares[square] || { count: 0, severity: 0 };
-        
-        heatmapData.push({
-          square,
-          file,
-          rank,
-          count: blunderData.count,
-          severity: blunderData.severity,
-          intensity: blunderData.count > 0 ? Math.min(1, blunderData.count * 0.2) : 0
-        });
-      }
-    }
-    
-    // Cache the heatmap data (you might want to merge with existing cache)
-    // For now, we'll store it in a global variable
-    global.analyzedHeatmapData = heatmapData;
-    
-    console.log(`🔥 Heatmap cache updated with blunders from ${validGames.length} games`);
-  } catch (error) {
-    console.error('Error updating heatmap cache:', error);
-  }
-}
-
-function extractSquareFromMove(move) {
-  // Simple extraction - look for square notation like e4, Nf3, etc.
-  const match = move.match(/[a-h][1-8]/);
-  return match ? match[0] : null;
-}
 
 // Enhanced performance API with tournament filtering (merged with performance-db)
 app.get('/api/performance', async (req, res) => {
@@ -294,14 +195,17 @@ app.get('/api/heatmap-db', async (req, res) => {
     // Get blunder data from database
     const blunderData = await database.all(`
       SELECT 
-        SUBSTR(move, -2) as square,
+        SUBSTR(a.move, -2) as square,
         COUNT(*) as count,
-        AVG(centipawn_loss) as avg_loss
-      FROM analysis 
-      WHERE is_blunder = TRUE 
-        AND SUBSTR(move, -2) GLOB '[a-h][1-8]'
+        AVG(a.centipawn_loss) as avg_loss
+      FROM analysis a
+      JOIN games g ON a.game_id = g.id
+      WHERE g.user_id = ?
+        AND ((g.user_color = 'white' AND a.move_number % 2 = 1) OR (g.user_color = 'black' AND a.move_number % 2 = 0))
+        AND a.is_blunder = TRUE
+        AND SUBSTR(a.move, -2) GLOB '[a-h][1-8]'
       GROUP BY square
-    `);
+    `, [req.userId]);
     
     // Generate full heatmap with database data
     const heatmapData = [];
@@ -338,64 +242,6 @@ app.get('/api/heatmap-db', async (req, res) => {
     }
     
     res.json(emptyHeatmap);
-  }
-});
-
-// Trends API endpoints
-app.get('/api/trends/rating', async (req, res) => {
-  try {
-    const tournamentId = req.query.tournament ? parseInt(req.query.tournament) : null;
-    const userId = req.userId;
-
-    const games = await database.all(`
-      SELECT g.id, g.date, g.white_elo, g.black_elo, g.user_color
-      FROM games g
-      WHERE g.user_id = ? ${tournamentId ? 'AND g.tournament_id = ?' : ''}
-      ORDER BY g.date ASC
-    `, tournamentId ? [userId, tournamentId] : [userId]);
-
-    // Filter games with actual ratings and track rating progression
-    const ratedGames = games.filter(game => {
-      const playerRating = game.user_color === 'white' ? game.white_elo : game.black_elo;
-      return playerRating && playerRating > 0;
-    });
-
-    const data = ratedGames.map((game, index) => ({
-      gameNumber: index + 1,
-      rating: game.user_color === 'white' ? game.white_elo : game.black_elo,
-      date: game.date
-    }));
-
-    res.json({ data });
-  } catch (error) {
-    console.error('Rating trends API error:', error);
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.get('/api/trends/centipawn-loss', async (req, res) => {
-  try {
-    const tournamentId = req.query.tournament ? parseInt(req.query.tournament) : null;
-    const userId = req.userId;
-
-    const games = await database.all(`
-      SELECT g.id, AVG(a.centipawn_loss) as avg_centipawn_loss
-      FROM games g
-      JOIN analysis a ON g.id = a.game_id
-      WHERE g.user_id = ? ${tournamentId ? 'AND g.tournament_id = ?' : ''}
-      GROUP BY g.id
-      ORDER BY g.date ASC
-    `, tournamentId ? [userId, tournamentId] : [userId]);
-
-    const data = games.map((game, index) => ({
-      gameNumber: index + 1,
-      avgCentipawnLoss: Math.round(game.avg_centipawn_loss || 0)
-    }));
-
-    res.json({ data });
-  } catch (error) {
-    console.error('Centipawn trends API error:', error);
-    res.status(500).json({ error: error.message });
   }
 });
 

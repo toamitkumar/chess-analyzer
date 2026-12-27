@@ -1,6 +1,5 @@
 const AccuracyCalculator = require('./accuracy-calculator');
 const { getDatabase } = require('./database');
-const { TARGET_PLAYER } = require('../config/app-config');
 
 class TournamentAnalyzer {
   constructor() {
@@ -83,7 +82,7 @@ class TournamentAnalyzer {
 
       // Calculate performance statistics
       const totalPlayerGames = games.length;
-      const whiteWinRate = totalPlayerGames > 0 ? Math.round((wins / totalPlayerGames) * 100) : 0;
+      const winRate = totalPlayerGames > 0 ? Math.round((wins / totalPlayerGames) * 100) : 0;
       const drawRate = totalPlayerGames > 0 ? Math.round((draws / totalPlayerGames) * 100) : 0;
 
       return {
@@ -91,8 +90,7 @@ class TournamentAnalyzer {
         whiteWins: wins, // Actually player wins regardless of color
         blackWins: 0,    // Not used in new logic
         draws: draws,
-        whiteWinRate: whiteWinRate, // Actually overall win rate
-        blackWinRate: 0,            // Not used in new logic
+        winRate, // both colours
         drawRate,
         totalMoves: analysis.total_moves,
         totalBlunders: analysis.total_blunders,
@@ -113,7 +111,8 @@ class TournamentAnalyzer {
     
     for (const tournamentId of tournamentIds) {
       try {
-        const tournament = await this.db.get('SELECT * FROM tournaments WHERE id = ?', [tournamentId]);
+        const tournament = await this.db.get('SELECT * FROM tournaments WHERE id = ? AND user_id = ?', [tournamentId, userId]);
+        if (!tournament) continue;
         const performance = await this.getTournamentPerformance(tournamentId, userId);
         
         comparisons.push({
@@ -140,11 +139,14 @@ class TournamentAnalyzer {
           AVG(a.centipawn_loss) as avg_loss
         FROM analysis a
         JOIN games g ON a.game_id = g.id
-        WHERE g.tournament_id = ? 
+        WHERE g.tournament_id = ?
+          AND g.user_id = ?
+          AND ((g.user_color = 'white' AND a.move_number % 2 = 1) OR
+               (g.user_color = 'black' AND a.move_number % 2 = 0))
           AND a.is_blunder = TRUE 
           AND SUBSTR(a.move, -2) GLOB '[a-h][1-8]'
         GROUP BY square
-      `, [tournamentId]);
+      `, [tournamentId, userId]);
 
       // Generate full heatmap with tournament data
       const heatmapData = [];
@@ -209,7 +211,7 @@ class TournamentAnalyzer {
           (game.user_color === 'black' && move.move_number % 2 === 0)
         );
 
-        const blunders = playerMoves.filter(a => a.is_blunder === true).length;
+        const blunders = playerMoves.filter(a => a.is_blunder).length;
         const totalCpl = playerMoves.reduce((sum, move) => sum + (move.centipawn_loss || 0), 0);
         const avgCentipawnLoss = playerMoves.length > 0 ? Math.round(totalCpl / playerMoves.length) : 0;
 
@@ -234,21 +236,21 @@ class TournamentAnalyzer {
   }
 
   // Rank tournaments by performance
-  async rankTournaments() {
+  async rankTournaments(userId = 'default_user') {
     if (!this.db) await this.initialize();
 
     try {
-      const tournaments = await this.db.all('SELECT * FROM tournaments WHERE total_games > 0');
+      const tournaments = await this.db.all('SELECT * FROM tournaments WHERE total_games > 0 AND user_id = ?', [userId]);
       const rankings = [];
 
       for (const tournament of tournaments) {
-        const performance = await this.getTournamentPerformance(tournament.id);
+        const performance = await this.getTournamentPerformance(tournament.id, userId);
         
         // Calculate overall score (weighted combination of metrics)
         const score = (
           performance.avgAccuracy * 0.4 +
           (100 - Math.min(performance.avgCentipawnLoss, 100)) * 0.3 +
-          ((performance.whiteWinRate + performance.blackWinRate) / 2) * 0.3
+          performance.winRate * 0.3
         );
 
         rankings.push({
@@ -266,103 +268,12 @@ class TournamentAnalyzer {
     }
   }
 
-  // Get filtered performance data (overall stats filtered by tournament)
-  async getFilteredPerformance(tournamentId = null) {
-    if (!this.db) await this.initialize();
-
-    try {
-      let whereClause = '';
-      let params = [];
-      
-      if (tournamentId) {
-        whereClause = 'WHERE g.tournament_id = ?';
-        params = [tournamentId];
-      }
-
-      const whiteMetrics = await this.db.get(`
-        SELECT 
-          COUNT(*) as total_games,
-          COUNT(CASE WHEN result = '1-0' THEN 1 END) as wins,
-          COUNT(CASE WHEN result = '0-1' THEN 1 END) as losses,
-          COUNT(CASE WHEN result = '1/2-1/2' THEN 1 END) as draws,
-          COUNT(a.id) as total_moves,
-          COUNT(CASE WHEN a.is_blunder = TRUE THEN 1 END) as total_blunders,
-          COALESCE(SUM(a.centipawn_loss), 0) as total_centipawn_loss
-        FROM games g
-        LEFT JOIN analysis a ON g.id = a.game_id
-        ${whereClause}
-      `, params);
-
-      const blackMetrics = { ...whiteMetrics };
-      // For black, wins and losses are swapped
-      blackMetrics.wins = whiteMetrics.losses;
-      blackMetrics.losses = whiteMetrics.wins;
-
-      // Calculate performance metrics
-      const whiteWinRate = whiteMetrics.total_games > 0 ? Math.round((whiteMetrics.wins / whiteMetrics.total_games) * 100) : 0;
-      const blackWinRate = blackMetrics.total_games > 0 ? Math.round((blackMetrics.wins / blackMetrics.total_games) * 100) : 0;
-      
-      // Fetch games with analysis data for accuracy calculation
-      const games = await this.db.all(`
-        SELECT id, white_player, black_player, result, date
-        FROM games g
-        ${whereClause}
-      `, params);
-
-      const gamesWithAnalysis = [];
-      for (const gameRecord of games) {
-        const gameAnalysis = await this.db.all(`
-          SELECT move_number, centipawn_loss
-          FROM analysis 
-          WHERE game_id = ?
-          ORDER BY move_number
-        `, [gameRecord.id]);
-        
-        if (gameAnalysis.length > 0) {
-          gamesWithAnalysis.push({
-            ...gameRecord,
-            analysis: gameAnalysis
-          });
-        }
-      }
-      
-      // Calculate player-specific accuracy by color using centralized calculator
-      const whiteGames = gamesWithAnalysis.filter(g => g.white_player === TARGET_PLAYER);
-      const blackGames = gamesWithAnalysis.filter(g => g.black_player === TARGET_PLAYER);
-      
-      const whiteAccuracy = AccuracyCalculator.calculateOverallAccuracy(whiteGames, TARGET_PLAYER);
-      const blackAccuracy = AccuracyCalculator.calculateOverallAccuracy(blackGames, TARGET_PLAYER);
-
-      return {
-        white: {
-          games: whiteMetrics.total_games,
-          winRate: whiteWinRate,
-          avgAccuracy: whiteAccuracy,
-          blunders: whiteMetrics.total_blunders
-        },
-        black: {
-          games: blackMetrics.total_games,
-          winRate: blackWinRate,
-          avgAccuracy: blackAccuracy,
-          blunders: blackMetrics.total_blunders
-        },
-        overall: {
-          avgAccuracy: Math.round((whiteAccuracy + blackAccuracy) / 2),
-          totalBlunders: whiteMetrics.total_blunders
-        }
-      };
-    } catch (error) {
-      console.error('❌ Failed to get filtered performance:', error.message);
-      throw error;
-    }
-  }
-
   // Get tournament summary with key insights
   async getTournamentSummary(tournamentId, userId = 'default_user') {
     if (!this.db) await this.initialize();
 
     try {
-      const tournament = await this.db.get('SELECT * FROM tournaments WHERE id = ?', [tournamentId]);
+      const tournament = await this.db.get('SELECT * FROM tournaments WHERE id = ? AND user_id = ?', [tournamentId, userId]);
       const performance = await this.getTournamentPerformance(tournamentId, userId);
       const trends = await this.getTournamentTrends(tournamentId, userId);
       

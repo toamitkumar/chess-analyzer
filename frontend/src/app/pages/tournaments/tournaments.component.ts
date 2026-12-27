@@ -1,364 +1,260 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { firstValueFrom } from 'rxjs';
 import { LayoutComponent } from '../../components/layout/layout.component';
-import { ChessApiService } from '../../services/chess-api.service';
-import { StatCardComponent } from '../../components/stat-card.component';
-import { Trophy, TrendingUp, Target } from 'lucide-angular';
-
-interface Tournament {
-  id: number;
-  name: string;
-  event_type: string;
-  location: string;
-  start_date: string;
-  end_date?: string;
-  total_games: number;
-  created_at: string;
-  // Calculated fields
-  wins?: number;
-  draws?: number;
-  losses?: number;
-  avgAccuracy?: number;
-  totalBlunders?: number;
-}
+import { ChessApiService, ClassReport, Period, TournamentReport } from '../../services/chess-api.service';
+import { GamesListComponent } from './games-list.component';
+import { formatChange, formatDates, formatMonth, formatScore } from './results-format';
 
 @Component({
   selector: 'app-tournaments',
   standalone: true,
-  imports: [CommonModule, RouterModule, LayoutComponent, StatCardComponent],
+  imports: [CommonModule, FormsModule, RouterModule, LayoutComponent, GamesListComponent],
   template: `
     <app-layout>
-      <div class="space-y-6 sm:space-y-8 pb-8">
-        <!-- Header -->
-        <div class="animate-fade-in">
-          <h1 class="text-3xl sm:text-4xl lg:text-5xl font-bold text-gradient tracking-tight mb-2">Tournament Performance</h1>
-          <p class="text-sm sm:text-base text-muted-foreground">Analyze your performance across tournaments</p>
+      <div class="space-y-8 pb-8">
+        <div>
+          <h1 class="text-3xl sm:text-4xl font-bold tracking-tight mb-2">Tournaments</h1>
+          <p class="text-sm sm:text-base text-muted-foreground">Every round counts here, also rounds without a PGN.</p>
         </div>
 
-        <!-- Stats Cards -->
-        <div class="grid gap-4 sm:gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 animate-slide-up">
-          <div class="group">
-            <app-stat-card
-              title="Total Tournaments"
-              [value]="tournaments.length"
-              [icon]="Trophy"
-              [subtitle]="getTotalGames() + ' total games'"
-              variant="default"
-              class="transform transition-all duration-300 sm:hover:scale-105 sm:hover:-translate-y-1">
-            </app-stat-card>
-          </div>
+        <p *ngIf="loading" class="text-sm text-muted-foreground" role="status">Loading tournaments…</p>
+        <p *ngIf="error" role="alert" class="rounded-md border border-destructive p-4 text-sm">{{ error }}</p>
 
-          <div class="group">
-            <app-stat-card
-              title="Avg Win Rate"
-              [value]="getAvgWinRate() + '%'"
-              [icon]="TrendingUp"
-              subtitle="Across all tournaments"
-              variant="success"
-              class="transform transition-all duration-300 sm:hover:scale-105 sm:hover:-translate-y-1">
-            </app-stat-card>
-          </div>
+        <section *ngIf="data && !data.months.length" class="rounded-xl border border-border bg-card p-6 space-y-3">
+          <p class="font-semibold">No tournaments yet</p>
+          <a routerLink="/upload" class="text-sm underline underline-offset-2">Import one with its chess-results link</a>
+        </section>
 
-          <div class="group sm:col-span-2 lg:col-span-1">
-            <app-stat-card
-              title="Avg Accuracy"
-              [value]="getAvgAccuracy() + '%'"
-              [icon]="Target"
-              subtitle="Average performance"
-              variant="default"
-              class="transform transition-all duration-300 sm:hover:scale-105 sm:hover:-translate-y-1">
-            </app-stat-card>
+        <section *ngIf="data?.months?.length" class="rounded-xl border border-border bg-card p-4 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-end gap-4">
+            <label class="text-sm"><span class="block text-muted-foreground mb-1">From</span>
+              <select [(ngModel)]="from" (ngModelChange)="load()" class="rounded-md border border-border bg-background px-3 py-2">
+                <option value="">First month</option>
+                <option *ngFor="let month of data!.months" [value]="month">{{ monthName(month) }}</option>
+              </select></label>
+            <label class="text-sm"><span class="block text-muted-foreground mb-1">To</span>
+              <select [(ngModel)]="to" (ngModelChange)="load()" class="rounded-md border border-border bg-background px-3 py-2">
+                <option value="">Latest month</option>
+                <option *ngFor="let month of data!.months" [value]="month">{{ monthName(month) }}</option>
+              </select></label>
           </div>
-        </div>
+          <div *ngIf="data!.classes.length" class="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <button type="button" (click)="downloadCoachPage()" [disabled]="saving"
+              class="rounded-md bg-primary text-primary-foreground px-4 py-2 text-sm font-medium disabled:opacity-50">{{ saving ? 'Making the page…' : 'Download coach page' }}</button>
+            <label class="flex items-center gap-2 text-sm"><input type="checkbox" [(ngModel)]="hideOpponents"> Leave out opponents' names</label>
+          </div>
+          <p class="text-sm text-muted-foreground">The coach page is one file with everything below, every game, and links to Lichess and Chess.com. It contains names of children: share it only behind a login.</p>
+          <p *ngIf="saveError" role="alert" class="text-sm text-destructive">{{ saveError }}</p>
+        </section>
 
-        <!-- Tournament History Card -->
-        <div class="rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-2xl backdrop-blur-sm overflow-hidden animate-slide-up" style="animation-delay: 0.1s;">
-          <div class="flex flex-col space-y-2 p-4 sm:p-6 bg-gradient-to-br from-primary/5 to-transparent">
-            <h3 class="text-xl sm:text-2xl font-bold text-gradient">Tournament History</h3>
-          </div>
-          <div class="p-4 sm:p-6 pt-0">
-            <!-- Loading state -->
-            <div *ngIf="loading" class="flex flex-col justify-center items-center py-12 sm:py-16">
-              <div class="relative">
-                <div class="w-12 h-12 sm:w-16 sm:h-16 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
-                <div class="absolute inset-0 w-12 h-12 sm:w-16 sm:h-16 border-4 border-transparent border-t-accent rounded-full animate-spin" style="animation-duration: 1.5s;"></div>
-              </div>
-              <p class="mt-6 text-sm font-medium text-muted-foreground">Loading tournaments...</p>
+        <p *ngIf="data?.months?.length && !data!.classes.length" class="text-sm">No tournament in this period. Choose other months.</p>
+
+        <ng-container *ngIf="data?.classes?.length">
+          <section *ngFor="let group of data!.classes" class="space-y-4">
+            <h2 class="text-xl font-bold">{{ titleOf(group.timeClass) }}</h2>
+
+            <ul *ngIf="group.findings.length" class="list-disc pl-5 space-y-1 text-sm sm:text-base max-w-3xl">
+              <li *ngFor="let finding of group.findings">{{ finding }}</li>
+            </ul>
+
+            <ng-container *ngIf="group.nextSteps.length">
+              <h3 class="font-semibold">What to work on next</h3>
+              <ol class="grid gap-3 lg:grid-cols-3">
+                <li *ngFor="let step of group.nextSteps" class="rounded-xl border border-border bg-card p-4 text-sm space-y-2">
+                  <p class="font-semibold text-base">{{ step.title }}</p>
+                  <p class="text-muted-foreground">{{ step.why }}</p>
+                  <ul class="space-y-1">
+                    <li *ngFor="let item of step.items"><a [href]="item.link" target="_blank" rel="noopener" class="underline underline-offset-2">{{ item.date ? dates(item.date, null) + ', ' : '' }}round {{ item.round }}</a>: {{ item.text }}</li>
+                  </ul>
+                </li>
+              </ol>
+            </ng-container>
+
+            <h3 class="font-semibold">Month by month</h3>
+            <div *ngIf="group.charts.length" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <figure *ngFor="let chart of group.charts" class="rounded-xl border border-border bg-card p-4">
+                <figcaption class="text-sm font-medium">{{ chart.title }}</figcaption>
+                <div [innerHTML]="drawing(chart.svg)" style="--chart-surface: hsl(var(--card))"></div>
+              </figure>
             </div>
-
-            <!-- Error state -->
-            <div *ngIf="error && !loading" class="rounded-xl border-2 border-destructive/30 bg-gradient-to-br from-destructive/10 to-destructive/5 p-4 sm:p-6 shadow-lg">
-              <div class="flex items-start gap-3 sm:gap-4">
-                <div class="flex-shrink-0 p-2 rounded-lg bg-destructive/20">
-                  <svg class="w-5 h-5 sm:w-6 sm:h-6 text-destructive" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                  </svg>
-                </div>
-                <div>
-                  <h3 class="text-base sm:text-lg font-bold text-destructive mb-1">Error Loading Tournaments</h3>
-                  <p class="text-sm text-foreground/80">{{ error }}</p>
-                </div>
-              </div>
-            </div>
-
-            <!-- Empty state -->
-            <div *ngIf="!loading && !error && tournaments.length === 0" class="text-center py-12 sm:py-16">
-              <div class="rounded-2xl border-2 border-border/30 bg-card/50 backdrop-blur-sm p-8 sm:p-12 max-w-md mx-auto">
-                <svg class="w-16 h-16 sm:w-20 sm:h-20 mx-auto mb-4 text-muted-foreground/30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
-                </svg>
-                <p class="text-lg sm:text-xl font-bold text-foreground mb-2">No tournaments found</p>
-                <p class="text-sm text-muted-foreground">Upload some PGN files to create tournament records.</p>
-              </div>
-            </div>
-
-            <!-- Desktop table view -->
-            <div *ngIf="!loading && !error && tournaments.length > 0" class="hidden md:block overflow-x-auto">
-              <table class="w-full caption-bottom text-sm">
-                <thead class="[&_tr]:border-b">
-                  <tr class="border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted">
-                    <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">Tournament</th>
-                    <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">Date Range</th>
-                    <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">Games</th>
-                    <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">Score</th>
-                    <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">Win Rate</th>
-                    <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">Accuracy</th>
-                    <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">Blunders</th>
+            <div class="overflow-x-auto rounded-xl border border-border bg-card" tabindex="0" role="region" [attr.aria-label]="titleOf(group.timeClass) + ', month by month'">
+              <table class="w-full text-sm tabular-nums">
+                <thead>
+                  <tr class="border-b border-border text-muted-foreground">
+                    <th scope="col" class="px-4 py-3 text-left font-medium">Month</th>
+                    <th *ngFor="let name of monthColumns" scope="col" class="px-3 py-3 text-right font-medium">{{ name }}</th>
                   </tr>
                 </thead>
-                <tbody class="[&_tr:last-child]:border-0">
-                  <tr *ngFor="let tournament of tournaments"
-                      class="border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted cursor-pointer"
-                      [routerLink]="['/tournaments', tournament.id]">
-                    <td class="p-4 align-middle [&:has([role=checkbox])]:pr-0">
-                      <div class="flex items-center gap-2">
-                        <svg class="h-4 w-4 text-primary" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                          <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
-                          <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
-                          <path d="M4 22h16"/>
-                          <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
-                          <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
-                          <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
-                        </svg>
-                        <span class="font-medium">{{ tournament.name }}</span>
-                      </div>
-                    </td>
-                    <td class="p-4 align-middle [&:has([role=checkbox])]:pr-0 text-muted-foreground">
-                      {{ formatDateRange(tournament.start_date, tournament.end_date) }}
-                    </td>
-                    <td class="p-4 align-middle [&:has([role=checkbox])]:pr-0">
-                      {{ tournament.total_games }}
-                    </td>
-                    <td class="p-4 align-middle [&:has([role=checkbox])]:pr-0">
-                      <div class="flex items-center gap-1">
-                        <span class="font-medium">{{ calculateScore(tournament.wins || 0, tournament.draws || 0) }}</span>
-                        <span class="text-xs text-muted-foreground">/ {{ tournament.total_games }}</span>
-                      </div>
-                    </td>
-                    <td class="p-4 align-middle [&:has([role=checkbox])]:pr-0">
-                      <span [class]="'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
-                        (calculateWinRate(tournament.wins || 0, tournament.total_games) > 50 ?
-                         'bg-success/20 text-success border border-success/30' :
-                         'bg-muted text-muted-foreground border border-border')">
-                        {{ calculateWinRate(tournament.wins || 0, tournament.total_games) }}%
-                      </span>
-                    </td>
-                    <td class="p-4 align-middle [&:has([role=checkbox])]:pr-0">
-                      <div class="flex items-center gap-1">
-                        <svg class="h-3 w-3 text-muted-foreground" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                          <circle cx="12" cy="12" r="10"/>
-                          <circle cx="12" cy="12" r="6"/>
-                          <circle cx="12" cy="12" r="2"/>
-                        </svg>
-                        <span>{{ tournament.avgAccuracy || 0 }}%</span>
-                      </div>
-                    </td>
-                    <td class="p-4 align-middle [&:has([role=checkbox])]:pr-0">
-                      <div *ngIf="(tournament.totalBlunders || 0) > 0" class="flex items-center gap-1 text-warning">
-                        <svg class="h-3 w-3" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
-                          <path d="M12 9v4"/>
-                          <path d="m12 17 .01 0"/>
-                        </svg>
-                        <span>{{ tournament.totalBlunders || 0 }}</span>
-                      </div>
-                      <span *ngIf="(tournament.totalBlunders || 0) === 0" class="text-muted-foreground">-</span>
-                    </td>
+                <tbody class="divide-y divide-border">
+                  <tr *ngFor="let m of group.months">
+                    <th scope="row" class="px-4 py-3 text-left font-medium whitespace-nowrap">{{ monthName(m.month) }}</th>
+                    <td class="px-3 py-3 text-right whitespace-nowrap font-semibold">{{ score(m.results.total) }}</td>
+                    <td class="px-3 py-3 text-right whitespace-nowrap">{{ m.results.rated.games ? m.results.rated.expected + ' / ' + m.results.rated.games : '–' }}</td>
+                    <td class="px-3 py-3 text-right">{{ m.rating ?? '–' }}</td>
+                    <td class="px-3 py-3 text-right whitespace-nowrap">{{ change(m.ratingChange) }}</td>
+                    <td class="px-3 py-3 text-right">{{ m.moves.accuracy === null ? '–' : m.moves.accuracy + '%' }}</td>
+                    <td class="px-3 py-3 text-right">{{ m.moves.blundersPerGame ?? '–' }}</td>
+                    <td class="px-4 py-3 text-right whitespace-nowrap">{{ m.moves.games }} of {{ m.results.played }}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
 
-            <!-- Mobile card view -->
-            <div *ngIf="!loading && !error && tournaments.length > 0" class="md:hidden space-y-3 sm:space-y-4">
-              <div *ngFor="let tournament of tournaments"
-                   class="rounded-xl border-2 border-border/30 gradient-card text-card-foreground shadow-xl hover:shadow-glow-primary hover:border-primary/50 p-4 space-y-3 cursor-pointer transition-all duration-300"
-                   [routerLink]="['/tournaments', tournament.id]">
-                <div class="flex items-start gap-2">
-                  <svg class="h-5 w-5 text-primary mt-0.5" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
-                    <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
-                    <path d="M4 22h16"/>
-                    <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
-                    <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
-                    <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
-                  </svg>
-                  <div class="flex-1">
-                    <h3 class="font-medium text-foreground">{{ tournament.name }}</h3>
-                    <p class="text-xs text-muted-foreground mt-1">{{ formatDateRange(tournament.start_date, tournament.end_date) }}</p>
-                  </div>
+            <ng-container *ngIf="group.moves.games">
+              <h3 class="font-semibold">By phase of the game</h3>
+              <dl class="grid sm:grid-cols-3 gap-3 text-sm">
+                <div *ngFor="let p of group.phases" class="rounded-xl border border-border bg-card p-4">
+                  <dt class="text-muted-foreground">{{ phaseNames[p.phase] }}</dt>
+                  <dd class="text-xl font-bold">{{ p.accuracy === null ? '–' : p.accuracy + '%' }}</dd>
+                  <dd class="text-muted-foreground">{{ p.blunders }} {{ p.blunders === 1 ? 'blunder' : 'blunders' }} in {{ p.games }} {{ p.games === 1 ? 'game' : 'games' }}</dd>
                 </div>
+              </dl>
+            </ng-container>
 
-                <div class="grid grid-cols-2 gap-3 text-sm">
-                  <div>
-                    <span class="text-muted-foreground">Games:</span>
-                    <span class="ml-1 font-medium">{{ tournament.total_games }}</span>
-                  </div>
-                  <div>
-                    <span class="text-muted-foreground">Score:</span>
-                    <span class="ml-1 font-medium">
-                      {{ calculateScore(tournament.wins || 0, tournament.draws || 0) }}/{{ tournament.total_games }}
-                    </span>
-                  </div>
-                  <div>
-                    <span class="text-muted-foreground">Win Rate:</span>
-                    <span [class]="'ml-2 inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ' +
-                      (calculateWinRate(tournament.wins || 0, tournament.total_games) > 50 ?
-                       'bg-success/20 text-success border border-success/30' :
-                       'bg-muted text-muted-foreground border border-border')">
-                      {{ calculateWinRate(tournament.wins || 0, tournament.total_games) }}%
-                    </span>
-                  </div>
-                  <div>
-                    <span class="text-muted-foreground">Accuracy:</span>
-                    <span class="ml-1 font-medium">{{ tournament.avgAccuracy || 0 }}%</span>
-                  </div>
-                </div>
+            <h3 class="font-semibold">Tournaments</h3>
 
-                <div *ngIf="(tournament.totalBlunders || 0) > 0" class="flex items-center gap-1 text-warning text-sm">
-                  <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
-                    <path d="M12 9v4"/>
-                    <path d="m12 17 .01 0"/>
-                  </svg>
-                  <span>{{ tournament.totalBlunders || 0 }} blunders</span>
-                </div>
-              </div>
+            <div class="hidden md:block overflow-x-auto rounded-xl border border-border bg-card">
+              <table class="w-full text-sm tabular-nums">
+                <thead>
+                  <tr class="border-b border-border text-muted-foreground">
+                    <th scope="col" class="px-4 py-3 text-left font-medium">Tournament</th>
+                    <th *ngFor="let column of columns" scope="col" class="px-3 py-3 text-right font-medium">{{ column.label }}</th>
+                    <th scope="col" class="px-3 py-3 text-right font-medium">Rating change</th>
+                    <th scope="col" class="px-4 py-3 text-right font-medium">With PGN</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr *ngFor="let t of group.tournaments" class="border-b border-border">
+                    <th scope="row" class="px-4 py-3 text-left font-normal max-w-xs">
+                      <a [routerLink]="['/tournaments', t.id]" class="font-medium underline underline-offset-2">{{ t.name }}</a>
+                      <span class="block text-muted-foreground">{{ dates(t.startDate, t.endDate) }}</span>
+                    </th>
+                    <td *ngFor="let column of columns" class="px-3 py-3 text-right whitespace-nowrap" [class.font-semibold]="column.key === 'total'">{{ score(t.results[column.key]) }}</td>
+                    <td class="px-3 py-3 text-right whitespace-nowrap">{{ change(t.player?.ratingChange) }}</td>
+                    <td class="px-4 py-3 text-right whitespace-nowrap">{{ t.results.withPgn }} of {{ t.results.played }}</td>
+                  </tr>
+                </tbody>
+                <tfoot *ngIf="group.tournaments.length > 1">
+                  <tr class="font-semibold">
+                    <th scope="row" class="px-4 py-3 text-left">Together</th>
+                    <td *ngFor="let column of columns" class="px-3 py-3 text-right whitespace-nowrap">{{ score(group.results[column.key]) }}</td>
+                    <td class="px-3 py-3 text-right whitespace-nowrap">{{ change(changeIn(group)) }}</td>
+                    <td class="px-4 py-3 text-right whitespace-nowrap">{{ group.results.withPgn }} of {{ group.results.played }}</td>
+                  </tr>
+                </tfoot>
+              </table>
             </div>
-          </div>
-        </div>
+
+            <ul class="md:hidden space-y-3">
+              <li *ngFor="let t of group.tournaments" class="rounded-xl border border-border bg-card p-4 space-y-3">
+                <div>
+                  <a [routerLink]="['/tournaments', t.id]" class="font-medium underline underline-offset-2">{{ t.name }}</a>
+                  <p class="text-sm text-muted-foreground">{{ dates(t.startDate, t.endDate) }}</p>
+                </div>
+                <ng-container *ngTemplateOutlet="facts; context: { results: t.results, ratingChange: t.player?.ratingChange }"></ng-container>
+              </li>
+              <li *ngIf="group.tournaments.length > 1" class="rounded-xl border-2 border-foreground bg-card p-4 space-y-3">
+                <p class="font-semibold">Together</p>
+                <ng-container *ngTemplateOutlet="facts; context: { results: group.results, ratingChange: changeIn(group) }"></ng-container>
+              </li>
+            </ul>
+
+            <app-games-list [tournaments]="group.tournaments"></app-games-list>
+          </section>
+          <p class="text-sm text-muted-foreground">Predicted is the score the two ratings lead one to expect. A tournament counts in the month it started. With fewer than 5 games, a difference says little; the charts show such months as hollow points. Higher rated and lower rated compare the opponent with his rating at that tournament. Unrated opponents, byes and forfeits are only in the score.</p>
+        </ng-container>
+
+        <ng-template #facts let-results="results" let-ratingChange="ratingChange">
+          <dl class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm tabular-nums">
+            <div *ngFor="let column of columns" class="flex justify-between gap-2"><dt class="text-muted-foreground">{{ column.label }}</dt><dd class="font-medium whitespace-nowrap">{{ score(results[column.key]) }}</dd></div>
+            <div class="flex justify-between gap-2"><dt class="text-muted-foreground">Rating</dt><dd class="font-medium whitespace-nowrap">{{ change(ratingChange) }}</dd></div>
+            <div class="flex justify-between gap-2"><dt class="text-muted-foreground">With PGN</dt><dd class="font-medium whitespace-nowrap">{{ results.withPgn }} of {{ results.played }}</dd></div>
+          </dl>
+        </ng-template>
       </div>
     </app-layout>
   `
 })
 export class TournamentsComponent implements OnInit {
-  tournaments: Tournament[] = [];
-  overallPerformance: any = null;
+  readonly columns: Array<{ key: 'total' | 'higher' | 'lower' | 'white' | 'black'; label: string }> = [
+    { key: 'total', label: 'Score' },
+    { key: 'higher', label: 'Higher rated' },
+    { key: 'lower', label: 'Lower rated' },
+    { key: 'white', label: 'White' },
+    { key: 'black', label: 'Black' }
+  ];
+  readonly monthColumns = ['Score', 'Predicted', 'Rating', 'Rating change', 'Accuracy', 'Blunders per game', 'With PGN'];
+  readonly phaseNames: Record<string, string> = { opening: 'Opening, moves 1–10', middlegame: 'Middlegame, moves 11–30', endgame: 'From move 31' };
+  readonly score = formatScore;
+  readonly change = formatChange;
+  readonly dates = formatDates;
+  readonly monthName = formatMonth;
+  data: TournamentReport | null = null;
   loading = true;
-  error: string | null = null;
+  error = '';
+  from = '';
+  to = '';
+  hideOpponents = false;
+  saving = false;
+  saveError = '';
 
-  // Lucide icons for stat cards
-  Trophy = Trophy;
-  TrendingUp = TrendingUp;
-  Target = Target;
+  private readonly drawings = new Map<string, SafeHtml>();
 
-  constructor(private chessApi: ChessApiService) {}
+  constructor(private chessApi: ChessApiService, private sanitizer: DomSanitizer) {}
+
+  /** Our own server draws these from numbers alone (trend-chart.js); Angular would remove any SVG otherwise. */
+  drawing(svg: string): SafeHtml {
+    if (!this.drawings.has(svg)) this.drawings.set(svg, this.sanitizer.bypassSecurityTrustHtml(svg));
+    return this.drawings.get(svg)!;
+  }
 
   ngOnInit() {
-    this.loadTournaments();
+    return this.load();
   }
 
-  async loadTournaments() {
-    this.loading = true;
-    this.error = null;
-    
+  async load() {
+    this.error = '';
+    const period = this.period();
     try {
-      // Load tournaments and overall performance from BE
-      const [tournaments, overallPerformance] = await Promise.all([
-        this.chessApi.getTournaments().toPromise(),
-        this.chessApi.getPlayerPerformanceData().toPromise()
-      ]);
-      
-      this.overallPerformance = overallPerformance;
-      
-      // Load performance data for each tournament using BE calculation
-      this.tournaments = await Promise.all(
-        (tournaments || []).map(async (tournament) => {
-          try {
-            const performance = await this.chessApi.getTournamentPerformance(tournament.id).toPromise();
-            
-            return {
-              ...tournament,
-              wins: performance.whiteWins, // Actually player wins regardless of color
-              draws: performance.draws,
-              losses: performance.totalGames - (performance.whiteWins + performance.draws),
-              avgAccuracy: performance.avgAccuracy || 0,
-              totalBlunders: performance.totalBlunders || 0
-            };
-          } catch (error) {
-            console.warn(`Failed to load performance for tournament ${tournament.id}:`, error);
-            return {
-              ...tournament,
-              wins: 0,
-              draws: 0,
-              losses: 0,
-              avgAccuracy: 0,
-              totalBlunders: 0
-            };
-          }
-        })
-      );
-      
-      // Sort tournaments by start date (newest first)
-      this.tournaments = this.tournaments.sort((a, b) => {
-        const dateA = new Date(a.start_date);
-        const dateB = new Date(b.start_date);
-        return dateB.getTime() - dateA.getTime();
-      });
-      
-      this.loading = false;
-    } catch (err: any) {
-      this.error = err.message || 'Failed to load tournaments';
-      this.loading = false;
-      console.error('Error loading tournaments:', err);
+      const data = await firstValueFrom(this.chessApi.getTournamentReport(period));
+      // An answer for a period that has been changed since is of no use
+      if (JSON.stringify(period) === JSON.stringify(this.period())) this.data = data;
+    } catch {
+      this.error = 'The tournaments could not be loaded. Reload the page to try again.';
     }
+    this.loading = false;
   }
 
-  getTotalGames(): number {
-    return this.tournaments.reduce((sum, t) => sum + t.total_games, 0);
-  }
-
-  getAvgWinRate(): string {
-    if (this.tournaments.length === 0) return '0.0';
-    const avgRate = this.tournaments.reduce(
-      (sum, t) => sum + this.calculateWinRate(t.wins || 0, t.total_games),
-      0
-    ) / this.tournaments.length;
-    return avgRate.toFixed(1);
-  }
-
-  getAvgAccuracy(): string {
-    // Use same BE calculation as dashboard
-    if (!this.overallPerformance?.overall?.avgAccuracy) return '0.0';
-    return this.overallPerformance.overall.avgAccuracy.toFixed(1);
-  }
-
-  calculateWinRate(wins: number, total: number): number {
-    if (total === 0) return 0;
-    return parseFloat(((wins / total) * 100).toFixed(1));
-  }
-
-  calculateScore(wins: number, draws: number): number {
-    return wins + draws * 0.5;
-  }
-
-  formatDateRange(startDate: string, endDate?: string): string {
-    const start = new Date(startDate).toLocaleDateString();
-    if (endDate && endDate !== startDate) {
-      const end = new Date(endDate).toLocaleDateString();
-      return `${start} - ${end}`;
+  async downloadCoachPage() {
+    this.saving = true;
+    this.saveError = '';
+    try {
+      const url = URL.createObjectURL(await firstValueFrom(this.chessApi.getCoachPage(this.period(), this.hideOpponents)));
+      const link = Object.assign(document.createElement('a'), { href: url, download: 'index.html' });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      this.saveError = 'The coach page could not be made. Try again.';
     }
-    return start; // Single date tournament
+    this.saving = false;
+  }
+
+  private period(): Period {
+    const month = (value: string) => value.replace('.', '-');
+    return { ...(this.from && { from: month(this.from) }), ...(this.to && { to: month(this.to) }) };
+  }
+
+  /** Only when every tournament has one; a partial sum would mislead. */
+  changeIn(group: ClassReport): number | null {
+    const changes = group.tournaments.map(t => t.player?.ratingChange);
+    return changes.some(change => change === null || change === undefined) ? null : Math.round(changes.reduce((sum: number, change) => sum + change!, 0) * 10) / 10;
+  }
+
+  titleOf(timeClass: string | null): string {
+    return timeClass ? timeClass.charAt(0).toUpperCase() + timeClass.slice(1) : 'Time control unknown';
   }
 }

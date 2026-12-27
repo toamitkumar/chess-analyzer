@@ -17,14 +17,6 @@ describe('BlunderCategorizer', () => {
         critical: 501
       });
     });
-
-    test('should initialize with phase ranges', () => {
-      expect(categorizer.PHASE_RANGES).toEqual({
-        opening: { start: 1, end: 10 },
-        middlegame: { start: 11, end: 40 },
-        endgame: { start: 41, end: 999 }
-      });
-    });
   });
 
   describe('determinePhase()', () => {
@@ -34,14 +26,14 @@ describe('BlunderCategorizer', () => {
       expect(categorizer.determinePhase(10)).toBe('opening');
     });
 
-    test('should return "middlegame" for moves 11-40', () => {
+    test('should return "middlegame" for moves 11-30', () => {
       expect(categorizer.determinePhase(11)).toBe('middlegame');
       expect(categorizer.determinePhase(25)).toBe('middlegame');
-      expect(categorizer.determinePhase(40)).toBe('middlegame');
+      expect(categorizer.determinePhase(30)).toBe('middlegame');
     });
 
-    test('should return "endgame" for moves 41+', () => {
-      expect(categorizer.determinePhase(41)).toBe('endgame');
+    test('should return "endgame" for moves 31+', () => {
+      expect(categorizer.determinePhase(31)).toBe('endgame');
       expect(categorizer.determinePhase(50)).toBe('endgame');
       expect(categorizer.determinePhase(100)).toBe('endgame');
     });

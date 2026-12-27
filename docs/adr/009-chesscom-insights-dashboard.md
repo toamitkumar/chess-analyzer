@@ -568,6 +568,14 @@ The tables exist but may be empty. Need to:
 2. Ensure `phase_stats` is populated during game analysis
 3. Ensure `blunder_details` captures tactical themes
 
+**Update 2026-12-25**
+- `phase_stats` is filled when the analysis of a game is stored. Migration 023 fills it for older games.
+- The phase boundaries above are defined once, in `src/models/game-phase.js`. Before, the blunder pages used move 40 and the game page used 30% and 70% of the game length.
+- A phase the game did not reach has no accuracy (NULL) and does not count in the average.
+- Accuracy by result weighs every move equally, like the accuracy on the dashboard.
+- Trends are separate per time class. The rating comes from the tournaments, so rapid and blitz events count although their PGNs usually do not exist. Accuracy, centipawn loss, blunders and phases need the moves, so in practice they describe classical games.
+- The blunder timeline uses the day the game was played.
+
 ## UI/UX Considerations
 
 ### Color Scheme (Chess.com Style)

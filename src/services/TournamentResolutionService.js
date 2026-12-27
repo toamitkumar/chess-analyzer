@@ -28,7 +28,7 @@ class TournamentResolutionService {
 
     if (assignedTournamentId) {
       // Use assigned tournament
-      tournament = await this.tournamentManager.getTournamentById(assignedTournamentId);
+      tournament = await this.tournamentManager.getTournamentById(assignedTournamentId, userId);
 
       if (!tournament) {
         throw new Error('Assigned tournament not found');
@@ -54,10 +54,11 @@ class TournamentResolutionService {
   /**
    * Get tournament by ID
    * @param {number} tournamentId - Tournament ID
+   * @param {string} userId - Only this user's tournaments are found
    * @returns {Promise<Object|null>} Tournament object or null if not found
    */
-  async getTournamentById(tournamentId) {
-    return await this.tournamentManager.getTournamentById(tournamentId);
+  async getTournamentById(tournamentId, userId) {
+    return await this.tournamentManager.getTournamentById(tournamentId, userId);
   }
 
   /**

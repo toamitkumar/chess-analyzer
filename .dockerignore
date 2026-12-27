@@ -1,0 +1,29 @@
+# Allow-list: everything stays out of the image build unless it is named here.
+# This keeps .env, databases, backups, .git, tests and PGN files out.
+*
+
+!package.json
+!package-lock.json
+!src
+
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/angular.json
+!frontend/tsconfig.json
+!frontend/tsconfig.app.json
+!frontend/tailwind.config.ts
+!frontend/postcss.config.js
+!frontend/src
+
+# Never, even inside the allowed folders.
+**/.env*
+**/.git
+**/.DS_Store
+**/node_modules
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/*.pgn
+**/*.backup*
+**/*.bak
+**/*.deprecated

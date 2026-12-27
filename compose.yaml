@@ -1,0 +1,28 @@
+# Runs the app for one person on their own computer: http://localhost:3000
+# See "Run with Docker" in README.md.
+name: chess-analyzer
+
+services:
+  app:
+    image: ghcr.io/toamitkumar/chess-analyzer:${CHESS_VERSION:-latest}
+    # Used only by "docker compose build" or "up --build", in a copy of the repository.
+    build: .
+    # On Linux this must be the owner of the chess-data folder. macOS and Windows ignore it.
+    user: "${CHESS_UID:-1000}:${CHESS_GID:-1000}"
+    environment:
+      # No login. Safe only because the port below is reachable from this computer alone.
+      AUTH_MODE: mock
+    ports:
+      # Keep 127.0.0.1. Without it, everyone on your network could reach the port.
+      - "127.0.0.1:${CHESS_PORT:-3000}:3000"
+    volumes:
+      # The database and all games. Create the folder before the first start.
+      - type: bind
+        source: ./chess-data
+        target: /app/data
+        bind:
+          create_host_path: false
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

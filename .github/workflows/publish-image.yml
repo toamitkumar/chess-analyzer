@@ -1,0 +1,148 @@
+name: Container image
+
+# Pull requests: build and test only.
+# Push to main, version tags (v1.2.0) and manual runs: build, test, then publish to ghcr.io.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-image-${{ github.ref }}
+  # A newer commit replaces an older pull request run, but never stops a publish halfway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Build and test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      IMAGE: chess-analyzer:test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.arch }},mode=max
+
+      # node_modules is left out: it is installed fresh from npm, never copied from
+      # the repository, and some packages carry harmless sample .pgn files.
+      - name: No private files in the image
+        run: |
+          found=$(docker run --rm --user root --entrypoint find "$IMAGE" /app \
+            -path /app/node_modules -prune -o \( -name '.env*' -o -name '*.db' -o -name '*.db-*' -o -name '*.backup*' -o -name '*.pgn' -o -name '.git' \) -print)
+          data=$(docker run --rm --user root --entrypoint find "$IMAGE" /app/data -mindepth 1 -print)
+          if [ -n "$found$data" ]; then
+            echo "These files must not be in the image:"
+            printf '%s\n' "$found" "$data"
+            exit 1
+          fi
+
+      - name: The image does not switch login off by itself
+        run: |
+          if docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$IMAGE" | grep '^AUTH_MODE='; then
+            echo "AUTH_MODE must not be set in the image."
+            exit 1
+          fi
+
+      - name: Smoke test
+        run: |
+          fail() { echo "FAILED: $1"; docker logs smoke; exit 1; }
+
+          docker run -d --name smoke -e AUTH_MODE=mock -p 127.0.0.1:3000:3000 "$IMAGE"
+          for _ in $(seq 60); do
+            state=$(docker inspect --format '{{.State.Health.Status}}' smoke)
+            [ "$state" = healthy ] && break
+            sleep 2
+          done
+          [ "$state" = healthy ] || fail "not healthy after two minutes (state: $state)"
+
+          curl -fsS http://localhost:3000/api/auth/mode | grep -q '"mode":"mock"' || fail "auth mode is not mock"
+          curl -fsS http://localhost:3000/ | grep -qi '<app-root' || fail "the web page is not served"
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' http://localhost:3000/api/auth/mode)
+          [ "$code" = 403 ] || fail "a foreign Host got $code instead of 403"
+
+          docker exec smoke sh -c 'echo uci | stockfish' | grep -q uciok || fail "stockfish does not answer"
+          [ "$(docker exec smoke id -u)" != 0 ] || fail "runs as root"
+
+          docker stop smoke
+          [ "$(docker inspect --format '{{.State.ExitCode}}' smoke)" = 0 ] || fail "did not shut down cleanly"
+          docker rm smoke
+
+  publish:
+    name: Publish to ghcr.io
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Lets this amd64 machine run the few arm64 build steps.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # ghcr.io accepts lower-case names only.
+      - name: Image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Tags and labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.image.outputs.name }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=ref,event=tag
+            type=sha,format=long
+
+      - name: Build for both processor types and publish
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: |
+            type=gha,scope=amd64
+            type=gha,scope=arm64

@@ -350,7 +350,7 @@ class BlunderController {
         FROM blunder_details bd
         JOIN games g ON bd.game_id = g.id
         WHERE g.user_id = ? AND bd.player_color = g.user_color AND bd.is_blunder = TRUE
-        ORDER BY bd.created_at DESC
+        ORDER BY g.date DESC, bd.id DESC
       `, [req.userId]);
 
       // Calculate overview statistics
@@ -363,25 +363,7 @@ class BlunderController {
       ? allBlunders.reduce((max, b) => b.centipawn_loss > max.centipawn_loss ? b : max)
       : null;
 
-      // Calculate trend (last 30 days vs previous 30 days)
-      const now = new Date();
-      const last30Days = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-      const last60Days = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
-
-      const recentBlunders = allBlunders.filter(b => new Date(b.created_at) >= last30Days);
-      const previousBlunders = allBlunders.filter(b => {
-        const date = new Date(b.created_at);
-        return date >= last60Days && date < last30Days;
-      });
-
-      const trend = {
-        lastMonth: recentBlunders.length,
-        previousMonth: previousBlunders.length,
-        change: previousBlunders.length > 0
-          ? ((recentBlunders.length - previousBlunders.length) / previousBlunders.length * 100).toFixed(1)
-          : 0,
-        improving: recentBlunders.length < previousBlunders.length
-      };
+      const trend = await this.getBlunderService().getMonthlyTrend(req.userId);
 
       // Aggregate by phase
       const byPhase = {
@@ -476,7 +458,7 @@ class BlunderController {
           theme: p.theme,
           learned: p.learned === p.occurrences,
           learnedCount: p.learned,
-          lastOccurrence: p.blunders[p.blunders.length - 1].created_at
+          lastOccurrence: p.blunders[0].date // newest game first
         }))
         .sort((a, b) => b.occurrences - a.occurrences)
         .slice(0, 10);
@@ -564,43 +546,8 @@ class BlunderController {
     try {
       console.log('📝 [BLUNDER CONTROLLER] Timeline requested');
 
-      const database = getDatabase();
-      if (!database) {
-        throw new Error('Database not initialized');
-      }
-
       const { startDate, endDate } = req.query;
-
-      let query = `
-        SELECT
-          DATE(bd.created_at) as date,
-          COUNT(*) as count,
-          AVG(bd.centipawn_loss) as avgLoss
-        FROM blunder_details bd
-        JOIN games g ON bd.game_id = g.id
-        WHERE g.user_id = ? AND bd.player_color = g.user_color AND bd.is_blunder = TRUE
-      `;
-      const params = [req.userId];
-
-      if (startDate) {
-        query += ' AND DATE(bd.created_at) >= ?';
-        params.push(startDate);
-      }
-
-      if (endDate) {
-        query += ' AND DATE(bd.created_at) <= ?';
-        params.push(endDate);
-      }
-
-      query += ' GROUP BY DATE(bd.created_at) ORDER BY date DESC';
-
-      const timeline = await database.all(query, params);
-
-      const formattedData = timeline.map(row => ({
-        date: row.date,
-        count: row.count,
-        avgLoss: Math.round(row.avgLoss)
-      }));
+      const formattedData = await this.getBlunderService().getBlunderTimeline(req.userId, startDate, endDate);
 
       res.json({
         data: formattedData,

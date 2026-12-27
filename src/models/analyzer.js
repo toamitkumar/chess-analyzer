@@ -224,6 +224,7 @@ class ChessAnalyzer {
 
       // Get evaluation options based on config
       const evalOptions = this.getEvalOptions('STANDARD');
+      let latest = null; // the position searched last
 
       for (let i = 0; i < moves.length; i++) {
         const move = moves[i];
@@ -238,7 +239,9 @@ class ChessAnalyzer {
           const beforeFen = chess.fen();
 
           // Get best move evaluation before the actual move
-          const beforeEval = await this.evaluatePosition(beforeFen, evalOptions);
+          // It is the position after the previous move, so it has just been searched. A fresh
+          // engine always gives the same answer (ADR 004); asking again would only cost time.
+          const beforeEval = latest?.fen === beforeFen ? latest.eval : await this.evaluatePosition(beforeFen, evalOptions);
 
           // Fetch up to 10 alternative moves for each position
           let alternatives = [];
@@ -287,34 +290,18 @@ class ChessAnalyzer {
           // Get evaluation after the move
           const afterFen = chess.fen();
           const afterEval = await this.evaluatePosition(afterFen, evalOptions);
+          latest = { fen: afterFen, eval: afterEval };
 
           // Calculate centipawn loss using direct evaluation comparison (most accurate)
           const isWhiteMove = i % 2 === 0;
           let centipawnLoss = 0;
           
-          // Use direct evaluation comparison as primary method
-          const rawCentipawnLoss = this.calculateCentipawnLoss(beforeEval.evaluation, afterEval.evaluation, isWhiteMove);
-          centipawnLoss = rawCentipawnLoss;
-          
-          // Alternative method: compare with best alternative (for validation/debugging)
-          if (alternatives.length > 0) {
-            const bestMoveEval = alternatives[0].evaluation;
-            const playedMoveAlt = alternatives.find(alt => alt.moveUci === playedMoveUci);
-            
-            let alternativesCpLoss = 0;
-            if (playedMoveAlt) {
-              // Player played one of the top moves - calculate loss from best
-              alternativesCpLoss = Math.max(0, bestMoveEval - playedMoveAlt.evaluation);
-            } else {
-              // Player played a move not in top alternatives
-              // Use the actual evaluation after the move (from mover's perspective)
-              const actualEval = -afterEval.evaluation; // Convert to mover's perspective
-              alternativesCpLoss = Math.max(0, bestMoveEval - actualEval);
-            }
-            
-            // Use the larger of the two methods (more conservative)
-            // This catches cases where alternatives might miss the full tactical consequence
-            centipawnLoss = Math.max(centipawnLoss, alternativesCpLoss);
+          // The engine's own move is never an error; two searches of the same line only differ by noise.
+          // The alternatives are for display and are not used here: the reference games of ADR 006
+          // were measured with this direct comparison.
+          const isEngineMove = playedMoveUci === beforeEval.bestMove;
+          if (!isEngineMove) {
+            centipawnLoss = this.calculateCentipawnLoss(beforeEval.evaluation, afterEval.evaluation, isWhiteMove);
           }
 
           centipawnLoss = Math.min(centipawnLoss, 500); // Cap at 500cp (5 pawns)
@@ -333,12 +320,12 @@ class ChessAnalyzer {
           const evalAfterMover = EvaluationNormalizer.toMoverPerspective(evalAfterWhite, isWhiteMove);
           const winProbBefore = WinProbability.cpToWinProbability(evalBeforeMover);
           const winProbAfter = WinProbability.cpToWinProbability(evalAfterMover);
-          const moveAccuracy = WinProbability.calculateMoveAccuracy(winProbBefore, winProbAfter);
+          const moveAccuracy = isEngineMove ? 100 : WinProbability.calculateMoveAccuracy(winProbBefore, winProbAfter);
 
           // Tactical blunder detection (ADR 005 Phase 2)
           let tacticalAnalysis = null;
           let moveClassification = null;
-          if (alternatives.length > 0) {
+          if (alternatives.length > 0 && !isEngineMove) {
             // Analyze for tactical blunders and missed opportunities
             // Use mover's perspective for tactical analysis
             const moveData = {
@@ -888,9 +875,13 @@ class ChessAnalyzer {
       // Track this process
       this.activeProcesses.add(engine);
       
-      const alternatives = [];
+      let alternatives = [];
       let resolved = false;
-      let lastDepthSeen = 0;
+      // The engine reports every move again at each depth; the newest report replaces the older ones.
+      const keep = found => {
+        alternatives = alternatives.filter(item => item.moveUci !== found.moveUci && item.rank !== found.rank);
+        alternatives.push(found);
+      };
       let engineReady = false;
 
       // Create a chess instance for UCI to SAN conversion
@@ -938,7 +929,7 @@ class ChessAnalyzer {
           const cpMatch = line.match(/info.*depth (\d+).*multipv (\d+).*score cp (-?\d+).*pv (.+)/);
           const mateMatch = line.match(/info.*depth (\d+).*multipv (\d+).*score mate (-?\d+).*pv (.+)/);
 
-          if (cpMatch && alternatives.length < maxAlternatives) {
+          if (cpMatch) {
             const [, depthStr, multipv, score, pv] = cpMatch;
             const currentDepth = parseInt(depthStr);
             const moves = pv.trim().split(' ');
@@ -972,33 +963,15 @@ class ChessAnalyzer {
               console.warn(`Failed to convert line to SAN:`, error.message);
             }
 
-            // Only add if this is the deepest analysis we've seen for this move
-            if (mainMoveUci && currentDepth >= lastDepthSeen) {
-              lastDepthSeen = currentDepth;
-              const existingIndex = alternatives.findIndex(alt => alt.moveUci === mainMoveUci);
-
-              if (existingIndex === -1) {
-                alternatives.push({
-                  move: mainMoveSan, // Store SAN notation for display
-                  moveUci: mainMoveUci, // Keep UCI for internal use
-                  evaluation: parseInt(score),
-                  depth: currentDepth,
-                  line: lineSan.length > 0 ? lineSan : moves.slice(0, 5), // Use SAN line if available, fallback to UCI
-                  rank: parseInt(multipv)
-                });
-              } else if (currentDepth > alternatives[existingIndex].depth) {
-                // Update with deeper analysis
-                alternatives[existingIndex] = {
-                  move: mainMoveSan,
-                  moveUci: mainMoveUci,
-                  evaluation: parseInt(score),
-                  depth: currentDepth,
-                  line: lineSan.length > 0 ? lineSan : moves.slice(0, 5),
-                  rank: parseInt(multipv)
-                };
-              }
-            }
-          } else if (mateMatch && alternatives.length < maxAlternatives) {
+            keep({
+              move: mainMoveSan, // Store SAN notation for display
+              moveUci: mainMoveUci, // Keep UCI for internal use
+              evaluation: parseInt(score),
+              depth: currentDepth,
+              line: lineSan.length > 0 ? lineSan : moves.slice(0, 5), // Use SAN line if available, fallback to UCI
+              rank: parseInt(multipv)
+            });
+          } else if (mateMatch) {
             const [, depthStr, multipv, mateIn, pv] = mateMatch;
             const currentDepth = parseInt(depthStr);
             const moves = pv.trim().split(' ');
@@ -1033,32 +1006,15 @@ class ChessAnalyzer {
               console.warn(`Failed to convert mate line to SAN:`, error.message);
             }
 
-            if (mainMoveUci && currentDepth >= lastDepthSeen) {
-              lastDepthSeen = currentDepth;
-              const existingIndex = alternatives.findIndex(alt => alt.moveUci === mainMoveUci);
-
-              if (existingIndex === -1) {
-                alternatives.push({
-                  move: mainMoveSan,
-                  moveUci: mainMoveUci,
-                  evaluation: mateScore,
-                  depth: currentDepth,
-                  line: lineSan.length > 0 ? lineSan : moves.slice(0, 5),
-                  rank: parseInt(multipv),
-                  mateIn: parseInt(mateIn)
-                });
-              } else if (currentDepth > alternatives[existingIndex].depth) {
-                alternatives[existingIndex] = {
-                  move: mainMoveSan,
-                  moveUci: mainMoveUci,
-                  evaluation: mateScore,
-                  depth: currentDepth,
-                  line: lineSan.length > 0 ? lineSan : moves.slice(0, 5),
-                  rank: parseInt(multipv),
-                  mateIn: parseInt(mateIn)
-                };
-              }
-            }
+            keep({
+              move: mainMoveSan,
+              moveUci: mainMoveUci,
+              evaluation: mateScore,
+              depth: currentDepth,
+              line: lineSan.length > 0 ? lineSan : moves.slice(0, 5),
+              rank: parseInt(multipv),
+              mateIn: parseInt(mateIn)
+            });
           }
 
           if (line.startsWith('bestmove') && !resolved) {

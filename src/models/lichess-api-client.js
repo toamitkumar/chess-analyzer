@@ -61,7 +61,7 @@ class LichessAPIClient {
       const { Chess } = require('chess.js');
       const chess = new Chess();
       const pgn = data.game.pgn;
-      const moves = pgn.split(' ').filter(m => !m.includes('.'));
+      const moves = pgn.split(' ').filter(m => m && !m.includes('.'));
       
       for (let i = 0; i <= data.puzzle.initialPly && i < moves.length; i++) {
         chess.move(moves[i]);

@@ -8,7 +8,7 @@
  * - Tournament linkage
  */
 
-const { TARGET_PLAYER } = require('../../config/app-config');
+const { getDatabase } = require('../../models/database');
 const PGNUploadService = require('../../services/PGNUploadService');
 const GameAnalysisService = require('../../services/GameAnalysisService');
 
@@ -82,9 +82,11 @@ class UploadController {
    */
   async manualEntry(req, res) {
     try {
+      // The form asks only for the opponent; the player is whoever is logged in
+      const user = await getDatabase().get('SELECT chess_username, username, display_name FROM users WHERE id = ?', [req.userId]);
       const gameData = {
         ...req.body,
-        targetPlayer: TARGET_PLAYER
+        targetPlayer: user?.chess_username || user?.username || user?.display_name || req.userId
       };
 
       // Delegate to PGNUploadService

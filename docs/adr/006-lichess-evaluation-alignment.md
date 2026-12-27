@@ -1507,3 +1507,23 @@ See GitHub Issue #XX for tracking and discussion of these options.
 | Date | Version | Changes | Author |
 |------|---------|---------|--------|
 | 2026-01-12 | 1.0 | Initial proposal | Development Team |
+| 2026-12-25 | 1.1 | Three corrections, see "Corrections of 2026-12-25" | Development Team |
+
+## Corrections of 2026-12-25
+
+The match rate above was measured with a direct comparison of the evaluation before and after the move. The analyzer itself did something else:
+
+1. The list of alternatives stopped taking updates once it held ten moves, so its scores came from the first, shallowest search. The larger of this and the direct comparison was stored as the loss. Now the list keeps the deepest search, and only the direct comparison counts.
+2. A rule called a move a blunder when a large loss came with almost no change in winning chances ("evaluation bug"). That happened mostly because of point 1. The rule is gone, and so are the two like it: they also marked moves that kept a won game won. Only winning chances and mate decide. The engine's own best move now costs nothing. As on Lichess, running into mate is an inaccuracy when the position was already lost (below -9.99), and nothing when the mate was already there.
+3. The hash table is 64 MB instead of 512 MB. A game takes half the time; 1 of 57 moves changed.
+
+Compared with all moves of two annotated reference games (games 4 and 1 above, 137 moves):
+
+| | Before | After |
+|---|---|---|
+| Moves Lichess accepts, but called an error here | 7 | 2 |
+| Called a blunder here, but not by Lichess | 9 | 2 |
+| Blunders by Lichess that were missed | 0 | 0 |
+| Smaller errors by Lichess that were missed | 7 | 8 |
+
+Games analysed before this date keep their old numbers until they are analysed again.

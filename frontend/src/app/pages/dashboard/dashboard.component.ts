@@ -62,7 +62,7 @@ import { Trophy, Target, Activity, TriangleAlert } from 'lucide-angular';
               title="Blunders"
               [value]="getBlunders()"
               [icon]="TriangleAlert"
-              subtitle="This month →"
+              subtitle="All games with a PGN →"
               variant="warning">
             </app-stat-card>
           </a>
@@ -450,18 +450,12 @@ export class DashboardComponent implements OnInit {
     if (!this.trendsData?.data?.summary) {
       return `Total games analyzed: ${this.getTotalGames()}`;
     }
-    const summary = this.trendsData.data.summary;
-    const ratingChange = summary.ratingChange || 0;
-    const trend = summary.improvementTrend || 'stable';
-    
-    if (ratingChange > 50) {
-      return `Excellent progress: +${ratingChange} rating points and ${trend} trend`;
-    } else if (ratingChange > 0) {
-      return `Good progress: +${ratingChange} rating points with ${trend} performance`;
-    } else if (ratingChange < -20) {
-      return `Recent struggles: ${ratingChange} rating points - focus on fundamentals`;
-    } else {
-      return `Stable rating with ${trend} trend over ${this.getTotalGames()} games`;
-    }
+    const { summary, timeClass, ratingProgression } = this.trendsData.data;
+    const change = summary.ratingChange || 0;
+    const name = timeClass || 'overall';
+    if (ratingProgression.length < 2) return `Import a second ${name} tournament to see how the rating changes`;
+    const first = ratingProgression[0].rating;
+    const last = ratingProgression[ratingProgression.length - 1].rating;
+    return `${name.charAt(0).toUpperCase() + name.slice(1)} rating: ${first} at the first tournament, ${last} at the latest (${change > 0 ? '+' : ''}${change}), over ${ratingProgression.length} tournaments`;
   }
 }

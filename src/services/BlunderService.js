@@ -102,7 +102,7 @@ class BlunderService {
       params.push(parseInt(maxDifficulty));
     }
 
-    query += ' ORDER BY bd.created_at DESC';
+    query += ' ORDER BY g.date DESC, bd.id DESC';
 
     return await this.database.all(query, params);
   }
@@ -174,7 +174,7 @@ class BlunderService {
       FROM blunder_details bd
       JOIN games g ON bd.game_id = g.id
       WHERE g.user_id = ? AND bd.player_color = g.user_color AND bd.is_blunder = TRUE
-      ORDER BY bd.created_at DESC
+      ORDER BY g.date DESC, bd.id DESC
     `, [userId]);
 
     const totalBlunders = allBlunders.length;
@@ -237,9 +237,14 @@ class BlunderService {
    * @returns {Promise<Array>} Array of daily blunder counts
    */
   async getBlunderTimeline(userId, startDate = null, endDate = null) {
+    // The day the game was played; games without a full date fall back to the import day.
+    // Unknown parts are written as question marks. Those may not appear in the SQL itself:
+    // for PostgreSQL every one of them would be turned into a parameter.
+    const day = `CASE WHEN g.date LIKE '____.__.__' AND SUBSTR(g.date, 6, 1) IN ('0', '1') AND SUBSTR(g.date, 9, 1) IN ('0', '1', '2', '3')
+      THEN REPLACE(g.date, '.', '-') ELSE CAST(DATE(bd.created_at) AS TEXT) END`;
     let query = `
       SELECT
-        DATE(bd.created_at) as date,
+        ${day} as date,
         COUNT(*) as count,
         AVG(bd.centipawn_loss) as avgLoss
       FROM blunder_details bd
@@ -249,24 +254,45 @@ class BlunderService {
     const params = [userId];
 
     if (startDate) {
-      query += ' AND DATE(bd.created_at) >= ?';
+      query += ` AND ${day} >= ?`;
       params.push(startDate);
     }
 
     if (endDate) {
-      query += ' AND DATE(bd.created_at) <= ?';
+      query += ` AND ${day} <= ?`;
       params.push(endDate);
     }
 
-    query += ' GROUP BY DATE(bd.created_at) ORDER BY date DESC';
+    query += ` GROUP BY ${day} ORDER BY date DESC`;
 
     const timeline = await this.database.all(query, params);
 
     return timeline.map(row => ({
       date: row.date,
-      count: row.count,
-      avgLoss: Math.round(row.avgLoss)
+      count: Number(row.count),
+      avgLoss: Math.round(row.avgLoss ?? row.avgloss) // PostgreSQL returns lower-case names
     }));
+  }
+
+  /**
+   * Blunders per game in his last two months with games. Totals would call a month
+   * with fewer games an improvement.
+   */
+  async getMonthlyTrend(userId) {
+    const rows = await this.database.all(`
+      SELECT SUBSTR(g.date, 1, 7) AS month, COUNT(DISTINCT g.id) AS games, COUNT(bd.id) AS blunders
+      FROM games g
+      LEFT JOIN blunder_details bd ON bd.game_id = g.id AND bd.player_color = g.user_color AND bd.is_blunder = TRUE
+      WHERE g.user_id = ? AND g.date LIKE '____.__.%' AND SUBSTR(g.date, 6, 1) IN ('0', '1') AND EXISTS (SELECT 1 FROM analysis a WHERE a.game_id = g.id)
+      GROUP BY SUBSTR(g.date, 1, 7) ORDER BY month DESC LIMIT 2
+    `, [userId]);
+    const [last, previous] = rows.map(row => ({ month: row.month, perGame: Math.round((Number(row.blunders) / Number(row.games)) * 10) / 10 }));
+    if (!previous) return null;
+    return {
+      lastMonth: last.perGame, lastMonthName: last.month, previousMonth: previous.perGame, previousMonthName: previous.month,
+      change: previous.perGame > 0 ? (((last.perGame - previous.perGame) / previous.perGame) * 100).toFixed(1) : null,
+      improving: last.perGame < previous.perGame
+    };
   }
 
   /**

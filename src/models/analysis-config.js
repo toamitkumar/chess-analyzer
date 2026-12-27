@@ -11,7 +11,7 @@ const AnalysisConfig = {
    * Stockfish engine settings
    */
   ENGINE: {
-    HASH_MB: process.env.NODE_ENV === 'test' ? 64 : 512,  // Lower for tests, higher for production
+    HASH_MB: 64,        // Plenty for 300,000 nodes; 512 only doubled the time per game
     THREADS: 1,         // Number of threads (1 for determinism)
   },
 
@@ -78,6 +78,9 @@ const AnalysisConfig = {
     // Mate detection threshold
     // Any evaluation >= this is considered a forced mate
     MATE_THRESHOLD: 9000,     // ±9000cp = mate detected
+
+    // Below minus this, a position counts as lost before the mate appears (Lichess: 999)
+    LOST_BEFORE_MATE: 999,
 
     // Position contestability threshold
     // Moves in positions beyond this are only classified if significant

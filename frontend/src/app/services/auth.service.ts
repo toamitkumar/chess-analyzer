@@ -16,7 +16,9 @@ export interface AuthUser {
   providedIn: 'root'
 })
 export class AuthService {
-  private supabase: SupabaseClient;
+  private client: SupabaseClient | null = null; // stays null in mock mode
+  /** True when the server runs with AUTH_MODE=mock: one fixed local user, no sign-in. */
+  isMock = signal<boolean>(false);
   private currentUser = signal<AuthUser | null>(null);
   private currentSession = signal<Session | null>(null);
 
@@ -26,10 +28,25 @@ export class AuthService {
   isAuthenticated = computed(() => this.currentUser() !== null);
   isLoading = signal<boolean>(true);
 
-  constructor(private router: Router) {
+  constructor(private router: Router) {}
+
+  private get supabase(): SupabaseClient {
+    if (!this.client) throw new Error('Sign-in is switched off (AUTH_MODE=mock)');
+    return this.client;
+  }
+
+  /** Runs once, before the first page opens (see main-angular.ts). */
+  async start(): Promise<void> {
+    if (await this.serverUsesMockAuth()) {
+      this.isMock.set(true);
+      this.currentUser.set({ id: 'default_user', email: 'No sign-in needed', displayName: 'Local user' });
+      this.isLoading.set(false);
+      return;
+    }
+
     // Create Supabase client with session storage to avoid Navigator lock conflicts
     // sessionStorage is tab-scoped, preventing lock conflicts between tabs
-    this.supabase = createClient(
+    this.client = createClient(
       environment.supabaseUrl,
       environment.supabasePublishableKey,
       {
@@ -58,6 +75,17 @@ export class AuthService {
         this.currentUser.set(null);
       }
     });
+  }
+
+  /** Anything but a clear "mock" answer means the real login. */
+  private async serverUsesMockAuth(): Promise<boolean> {
+    try {
+      // Relative, so that the dev server proxy handles it: mock mode allows no cross-origin reads
+      const response = await fetch('/api/auth/mode', { signal: AbortSignal.timeout(3000) });
+      return response.ok && (await response.json()).mode === 'mock';
+    } catch {
+      return false;
+    }
   }
 
   private async initializeAuth() {

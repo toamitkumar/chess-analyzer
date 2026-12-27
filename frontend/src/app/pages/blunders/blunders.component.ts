@@ -18,10 +18,12 @@ interface DashboardData {
     } | null;
     trend: {
       lastMonth: number;
+      lastMonthName: string;
       previousMonth: number;
-      change: string;
+      previousMonthName: string;
+      change: string | null;
       improving: boolean;
-    };
+    } | null;
   };
   byPhase: {
     opening: { count: number; percentage: string; avgLoss: number };
@@ -188,7 +190,6 @@ interface DashboardData {
                 [value]="dashboardData.overview.totalBlunders"
                 [icon]="AlertTriangle"
                 [subtitle]="getTrendText()"
-                [trend]="getTrend()"
                 variant="warning"
                 class="transform transition-all duration-300 sm:hover:scale-105 sm:hover:-translate-y-1">
               </app-stat-card>
@@ -490,18 +491,13 @@ export class BlundersComponent implements OnInit {
   }
 
   getTrendText(): string {
-    if (!this.dashboardData) return '';
-    const improving = this.dashboardData.overview.trend.improving;
-    const change = Math.abs(parseFloat(this.dashboardData.overview.trend.change));
-    return `${improving ? '↓' : '↑'} ${change}% vs last month`;
-  }
-
-  getTrend(): { value: number; isPositive: boolean } | undefined {
-    if (!this.dashboardData) return undefined;
-    return {
-      value: Math.abs(parseFloat(this.dashboardData.overview.trend.change)),
-      isPositive: this.dashboardData.overview.trend.improving
+    const trend = this.dashboardData?.overview.trend;
+    if (!trend) return 'All games with a PGN';
+    const name = (month: string) => {
+      const [year, number] = month.split('.').map(Number);
+      return new Date(year, number - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
     };
+    return `Per game: ${trend.lastMonth} in ${name(trend.lastMonthName)}, ${trend.previousMonth} in ${name(trend.previousMonthName)}`;
   }
 
   getWorstBlunderSubtitle(): string {

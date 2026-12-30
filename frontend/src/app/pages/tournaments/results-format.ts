@@ -22,5 +22,8 @@ export function formatMonth(month: string): string {
   return new Date(year, number - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 }
 
+export const titleOfClass = (timeClass: string | null) =>
+  timeClass ? timeClass.charAt(0).toUpperCase() + timeClass.slice(1) : 'Time control unknown';
+
 /** Nobody writes down blitz moves, so a missing PGN is no gap there. One can still be added on the Upload page. */
 export const expectsMoves = (timeClass: string | null | undefined) => timeClass !== 'blitz';

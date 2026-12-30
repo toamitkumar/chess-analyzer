@@ -51,7 +51,7 @@ async function loadGames(db, userId) {
     JOIN games g ON g.id = a.game_id WHERE g.user_id = ? ORDER BY a.game_id, a.move_number
   `, [userId]);
   const blunders = await db.all(`
-    SELECT bd.game_id, bd.move_number, bd.player_move, bd.best_move, bd.centipawn_loss FROM blunder_details bd
+    SELECT bd.id, bd.learned, bd.game_id, bd.move_number, bd.player_move, bd.best_move, bd.centipawn_loss FROM blunder_details bd
     JOIN games g ON g.id = bd.game_id
     WHERE g.user_id = ? AND bd.player_color = g.user_color AND bd.is_blunder = TRUE ORDER BY bd.centipawn_loss DESC
   `, [userId]);
@@ -83,6 +83,8 @@ async function loadGames(db, userId) {
       phases: phaseStats(own, game.user_color),
       winningUntil: winningUntil(rows, moves, game.user_color),
       positions: mistakes.slice(0, POSITIONS_PER_GAME).sort((a, b) => a.move_number - b.move_number).map(row => ({
+        id: row.id,
+        studied: Boolean(row.learned),
         move: Math.ceil(row.move_number / 2),
         phase: phaseOfHalfMove(row.move_number),
         played: row.player_move,

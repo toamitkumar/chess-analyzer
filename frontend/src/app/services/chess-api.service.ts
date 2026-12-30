@@ -180,6 +180,10 @@ export interface ResultSummary {
 // Figures from the moves always say how many games they rest on
 export interface MoveFigures { games: number; accuracy: number | null; blundersPerGame: number | null; }
 
+/** A position or game to look at. Only a blunder has an id, and can be marked as studied. */
+export interface StepItem { id?: number; date: string | null; round: number; link: string; text: string; }
+export interface NextStep { title: string; why: string; items: StepItem[]; studied?: StepItem[]; }
+
 export interface AnalysedGame {
   opening: string | null;
   links: { lichess: string; chessCom: string };
@@ -222,7 +226,7 @@ export interface ClassReport {
   months: MonthResults[];
   phases: Array<{ phase: string; games: number; accuracy: number | null; blunders: number }>;
   findings: string[];
-  nextSteps: Array<{ title: string; why: string; items: Array<{ date: string | null; round: number; link: string; text: string }> }>;
+  nextSteps: NextStep[];
   charts: Array<{ title: string; svg: string }>;
   moves: MoveFigures;
 }
@@ -327,6 +331,10 @@ export class ChessApiService {
 
   getTournamentReport(period: Period = {}): Observable<TournamentReport> {
     return this.http.get<TournamentReport>(`${this.baseUrl}/tournaments/report`, { params: { ...period } });
+  }
+
+  setStudied(blunderId: number, studied: boolean): Observable<unknown> {
+    return this.http.put(`${this.baseUrl}/blunders/${blunderId}/learned`, { learned: studied });
   }
 
   getCoachPage(period: Period, hideOpponents: boolean): Observable<Blob> {

@@ -31,6 +31,16 @@ test('the weaker colour comes with its costliest positions first, and without re
   expect(phase.items.map(item => item.link).filter(link => colour.items.some(item => item.link === link))).toEqual([]);
 });
 
+test('a studied position makes room for the next one, and the topic stays when all are studied', () => {
+  const games = studied => [1, 2, 3, 4, 5].map(n => round(n, 'white', 'loss', [{ ...position(n, 100 * n), id: n, studied: studied(n) }, { ...position(n + 20, 50), id: n + 20, studied: studied(n + 20) }]));
+  const [some] = steps(games(n => n === 5));
+  expect(some.items.map(item => item.id)).toEqual([4, 3, 2, 1, 21, 22]);
+  expect(some.studied).toEqual([{ id: 5, date: '2026.06.05', round: 5, link: 'link-5-500', text: 'move 5: played a4, better was h4' }]);
+  const [all] = steps(games(() => true));
+  expect(all.items).toEqual([]);
+  expect(all.studied).toHaveLength(10);
+});
+
 test('won positions count from three games on', () => {
   const ahead = { winningUntil: { move: 30, atEnd: false, link: 'ahead' } };
   const slip = (n, outcome) => { const own = round(n, 'white', outcome); Object.assign(own.game, ahead); return own; };

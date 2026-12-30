@@ -7,14 +7,15 @@ import { firstValueFrom } from 'rxjs';
 import { LayoutComponent } from '../../components/layout/layout.component';
 import { ChessApiService, ClassReport, Period, ResultRecord, TournamentReport } from '../../services/chess-api.service';
 import { GamesListComponent } from './games-list.component';
+import { TimeClassTabsComponent } from '../../components/time-class-tabs.component';
 import { StatCardComponent } from '../../components/stat-card.component';
 import { Target, TrendingUp, TriangleAlert, Trophy } from 'lucide-angular';
-import { changeTone, formatChange, formatDates, formatMonth, formatScore } from './results-format';
+import { changeTone, formatChange, formatDates, formatMonth, formatScore, titleOfClass } from './results-format';
 
 @Component({
   selector: 'app-tournaments',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LayoutComponent, GamesListComponent, StatCardComponent],
+  imports: [CommonModule, FormsModule, RouterModule, LayoutComponent, GamesListComponent, StatCardComponent, TimeClassTabsComponent],
   template: `
     <app-layout>
       <div class="space-y-8 pb-8">
@@ -34,8 +35,7 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
           <a routerLink="/upload" class="button-primary">Import one with its chess-results link</a>
         </section>
 
-        <section *ngIf="data?.months?.length" class="panel p-4 sm:p-6 space-y-4">
-          <div class="flex flex-wrap items-end gap-x-6 gap-y-4">
+        <section *ngIf="data?.months?.length" class="flex flex-wrap items-end gap-x-6 gap-y-4">
             <label class="text-sm"><span class="block text-muted-foreground mb-1">From</span>
               <select [(ngModel)]="from" (ngModelChange)="load()" class="field">
                 <option value="">First month</option>
@@ -46,38 +46,25 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
                 <option value="">Latest month</option>
                 <option *ngFor="let month of data!.months" [value]="month">{{ monthName(month) }}</option>
               </select></label>
-          </div>
-          <div *ngIf="data!.classes.length" class="flex flex-wrap items-center gap-x-6 gap-y-3">
-            <button type="button" (click)="downloadCoachPage()" [disabled]="saving"
-              class="button-primary">{{ saving ? 'Making the page…' : 'Download coach page' }}</button>
-            <label class="flex h-11 items-center gap-2 text-sm"><input type="checkbox" [(ngModel)]="hideOpponents"> Leave out opponents' names</label>
-          </div>
-          <p class="text-sm text-muted-foreground">The coach page is one file with everything below, every game, and links to Lichess and Chess.com. It contains names of children: share it only behind a login.</p>
-          <p *ngIf="saveError" role="alert" class="text-sm text-destructive">{{ saveError }}</p>
         </section>
 
         <p *ngIf="data?.months?.length && !data!.classes.length" class="text-sm">No tournament in this period. Choose other months.</p>
 
         <ng-container *ngIf="data?.classes?.length">
-          <div *ngIf="data!.classes.length > 1" role="group" aria-label="Time control" class="flex flex-wrap gap-2 border-b-2 border-border">
-            <button *ngFor="let group of data!.classes" type="button" (click)="timeClass = group.timeClass" [attr.aria-pressed]="group === current"
-              class="-mb-0.5 min-h-11 rounded-t-lg border-b-4 px-4 py-2 font-bold transition-colors"
-              [ngClass]="group === current ? 'border-accent bg-accent/10 text-foreground' : 'border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'">
-              {{ titleOf(group.timeClass) }} <span class="font-normal">({{ group.tournaments.length }})</span></button>
-          </div>
+          <app-time-class-tabs class="block" [classes]="data!.classes" [current]="current" (chosen)="timeClass = $event"></app-time-class-tabs>
 
           <section *ngIf="current as group" class="space-y-6">
             <h2 class="sr-only">{{ titleOf(group.timeClass) }}</h2>
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <app-stat-card title="Score" [value]="score(group.results.total)" [icon]="Trophy" [subtitle]="recordOf(group.results.total)"></app-stat-card>
-              <app-stat-card title="Rating" [value]="group.months[0]?.rating ?? '–'" [icon]="TrendingUp" variant="success" [subtitle]="change(changeIn(group)) + ' over these tournaments'"></app-stat-card>
+            <div class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              <app-stat-card [compact]="true" title="Score" [value]="score(group.results.total)" [icon]="Trophy" [subtitle]="recordOf(group.results.total)"></app-stat-card>
+              <app-stat-card [compact]="true" title="Rating" [value]="group.months[0]?.rating ?? '–'" [icon]="TrendingUp" variant="success" [subtitle]="change(changeIn(group)) + ' over these tournaments'"></app-stat-card>
               <ng-container *ngIf="group.moves.games; else byColour">
-                <app-stat-card title="Accuracy" [value]="group.moves.accuracy === null ? '–' : group.moves.accuracy + '%'" [icon]="Target" [subtitle]="gamesWithMoves(group)"></app-stat-card>
-                <app-stat-card title="Blunders per game" [value]="group.moves.blundersPerGame ?? '–'" [icon]="TriangleAlert" variant="warning" [subtitle]="gamesWithMoves(group)"></app-stat-card>
+                <app-stat-card [compact]="true" title="Accuracy" [value]="group.moves.accuracy === null ? '–' : group.moves.accuracy + '%'" [icon]="Target" [subtitle]="gamesWithMoves(group)"></app-stat-card>
+                <app-stat-card [compact]="true" title="Blunders per game" [value]="group.moves.blundersPerGame ?? '–'" [icon]="TriangleAlert" variant="warning" [subtitle]="gamesWithMoves(group)"></app-stat-card>
               </ng-container>
               <ng-template #byColour>
-                <app-stat-card title="Score as White" [value]="score(group.results.white)" [icon]="Target" [subtitle]="recordOf(group.results.white)"></app-stat-card>
-                <app-stat-card title="Score as Black" [value]="score(group.results.black)" [icon]="Target" [subtitle]="recordOf(group.results.black)"></app-stat-card>
+                <app-stat-card [compact]="true" title="Score as White" [value]="score(group.results.white)" [icon]="Target" [subtitle]="recordOf(group.results.white)"></app-stat-card>
+                <app-stat-card [compact]="true" title="Score as Black" [value]="score(group.results.black)" [icon]="Target" [subtitle]="recordOf(group.results.black)"></app-stat-card>
               </ng-template>
             </div>
 
@@ -88,63 +75,9 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
               </ul>
             </div>
 
-            <ng-container *ngIf="group.nextSteps.length">
-              <h3 class="panel-title">What to work on next</h3>
-              <ol class="grid gap-3 lg:grid-cols-3">
-                <li *ngFor="let step of group.nextSteps" class="panel p-4 text-sm space-y-2">
-                  <p class="font-semibold text-base">{{ step.title }}</p>
-                  <p class="text-muted-foreground">{{ step.why }}</p>
-                  <ul class="space-y-1">
-                    <li *ngFor="let item of step.items"><a [href]="item.link" target="_blank" rel="noopener" class="underline underline-offset-2">{{ item.date ? dates(item.date, null) + ', ' : '' }}round {{ item.round }}</a>: {{ item.text }}</li>
-                  </ul>
-                </li>
-              </ol>
-            </ng-container>
-
-            <ng-container *ngIf="group.months.length">
-            <h3 class="panel-title">Month by month</h3>
-            <div *ngIf="group.charts.length" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <figure *ngFor="let chart of group.charts" class="panel p-4">
-                <figcaption class="text-sm font-medium">{{ chart.title }}</figcaption>
-                <div [innerHTML]="drawing(chart.svg)" style="--chart-surface: hsl(var(--card))"></div>
-              </figure>
-            </div>
-            <div class="panel overflow-x-auto" tabindex="0" role="region" [attr.aria-label]="titleOf(group.timeClass) + ', month by month'">
-              <table class="w-full text-sm tabular-nums">
-                <thead>
-                  <tr class="border-b border-border text-muted-foreground">
-                    <th scope="col" class="px-4 py-3 text-left font-medium">Month</th>
-                    <th *ngFor="let name of group.moves.games ? monthColumns : monthColumns.slice(0, 4)" scope="col" class="px-3 py-3 text-right font-medium">{{ name }}</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-border">
-                  <tr *ngFor="let m of group.months">
-                    <th scope="row" class="px-4 py-3 text-left font-medium whitespace-nowrap">{{ monthName(m.month) }}</th>
-                    <td class="px-3 py-3 text-right whitespace-nowrap font-semibold">{{ score(m.results.total) }}</td>
-                    <td class="px-3 py-3 text-right whitespace-nowrap">{{ m.results.rated.games ? m.results.rated.expected + ' / ' + m.results.rated.games : '–' }}</td>
-                    <td class="px-3 py-3 text-right">{{ m.rating ?? '–' }}</td>
-                    <td class="px-3 py-3 text-right whitespace-nowrap" [ngClass]="tone(m.ratingChange)">{{ change(m.ratingChange) }}</td>
-                    <ng-container *ngIf="group.moves.games">
-                      <td class="px-3 py-3 text-right">{{ m.moves.accuracy === null ? '–' : m.moves.accuracy + '%' }}</td>
-                      <td class="px-3 py-3 text-right">{{ m.moves.blundersPerGame ?? '–' }}</td>
-                      <td class="px-4 py-3 text-right whitespace-nowrap">{{ m.moves.games }} of {{ m.results.played }}</td>
-                    </ng-container>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            </ng-container>
-
-            <ng-container *ngIf="group.moves.games">
-              <h3 class="panel-title">By phase of the game</h3>
-              <dl class="grid sm:grid-cols-3 gap-3 text-sm">
-                <div *ngFor="let p of group.phases" class="panel p-4">
-                  <dt class="text-muted-foreground">{{ phaseNames[p.phase] }}</dt>
-                  <dd class="text-xl font-bold">{{ p.accuracy === null ? '–' : p.accuracy + '%' }}</dd>
-                  <dd class="text-muted-foreground">{{ p.blunders }} {{ p.blunders === 1 ? 'blunder' : 'blunders' }} in {{ p.games }} {{ p.games === 1 ? 'game' : 'games' }}</dd>
-                </div>
-              </dl>
-            </ng-container>
+            <a *ngIf="group.nextSteps.length" routerLink="/blunders/work-on" [queryParams]="{ time: group.timeClass }"
+              class="panel flex items-center justify-between gap-4 p-4 sm:px-6 transition-colors hover:border-accent">
+              <span><span class="font-bold">Work on:</span> {{ topicsOf(group) }}</span><span aria-hidden="true" class="text-xl">→</span></a>
 
             <h3 class="panel-title">Tournaments</h3>
 
@@ -195,8 +128,62 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
             </ul>
 
             <app-games-list class="block" [tournaments]="group.tournaments"></app-games-list>
+
+            <details *ngIf="group.months.length" class="panel fold">
+              <summary>Month by month</summary>
+            <div *ngIf="group.charts.length" class="grid gap-x-3 gap-y-6 px-4 pb-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-4">
+              <figure *ngFor="let chart of group.charts" class="min-w-0">
+                <figcaption class="text-sm font-medium">{{ chart.title }}</figcaption>
+                <div [innerHTML]="drawing(chart.svg)" style="--chart-surface: hsl(var(--card))"></div>
+              </figure>
+            </div>
+            <div class="overflow-x-auto border-t border-border" tabindex="0" role="region" [attr.aria-label]="titleOf(group.timeClass) + ', month by month'">
+              <table class="w-full text-sm tabular-nums">
+                <thead>
+                  <tr class="border-b border-border text-muted-foreground">
+                    <th scope="col" class="px-4 py-3 text-left font-medium">Month</th>
+                    <th *ngFor="let name of group.moves.games ? monthColumns : monthColumns.slice(0, 4)" scope="col" class="px-3 py-3 text-right font-medium">{{ name }}</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border">
+                  <tr *ngFor="let m of group.months">
+                    <th scope="row" class="px-4 py-3 text-left font-medium whitespace-nowrap">{{ monthName(m.month) }}</th>
+                    <td class="px-3 py-3 text-right whitespace-nowrap font-semibold">{{ score(m.results.total) }}</td>
+                    <td class="px-3 py-3 text-right whitespace-nowrap">{{ m.results.rated.games ? m.results.rated.expected + ' / ' + m.results.rated.games : '–' }}</td>
+                    <td class="px-3 py-3 text-right">{{ m.rating ?? '–' }}</td>
+                    <td class="px-3 py-3 text-right whitespace-nowrap" [ngClass]="tone(m.ratingChange)">{{ change(m.ratingChange) }}</td>
+                    <ng-container *ngIf="group.moves.games">
+                      <td class="px-3 py-3 text-right">{{ m.moves.accuracy === null ? '–' : m.moves.accuracy + '%' }}</td>
+                      <td class="px-3 py-3 text-right">{{ m.moves.blundersPerGame ?? '–' }}</td>
+                      <td class="px-4 py-3 text-right whitespace-nowrap">{{ m.moves.games }} of {{ m.results.played }}</td>
+                    </ng-container>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            </details>
+
+            <details *ngIf="group.moves.games" class="panel fold">
+              <summary>By phase of the game</summary>
+              <dl class="grid gap-4 px-4 pb-5 text-sm sm:grid-cols-3 sm:px-6">
+                <div *ngFor="let p of group.phases">
+                  <dt class="text-muted-foreground">{{ phaseNames[p.phase] }}</dt>
+                  <dd class="text-xl font-bold">{{ p.accuracy === null ? '–' : p.accuracy + '%' }}</dd>
+                  <dd class="text-muted-foreground">{{ p.blunders }} {{ p.blunders === 1 ? 'blunder' : 'blunders' }} in {{ p.games }} {{ p.games === 1 ? 'game' : 'games' }}</dd>
+                </div>
+              </dl>
+            </details>
           </section>
           <p class="text-sm text-muted-foreground">Predicted is the score the two ratings lead one to expect. A tournament counts in the month it started. With fewer than 5 games, a difference says little; the charts show such months as hollow points. Higher rated and lower rated compare the opponent with his rating at that tournament. Unrated opponents, byes and forfeits are only in the score.</p>
+
+          <section class="space-y-2 border-t border-border pt-6">
+            <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <button type="button" (click)="downloadCoachPage()" [disabled]="saving" class="button-secondary">{{ saving ? 'Making the page…' : 'Download coach page' }}</button>
+              <label class="flex h-11 items-center gap-2 text-sm"><input type="checkbox" [(ngModel)]="hideOpponents"> Leave out opponents' names</label>
+            </div>
+            <p class="text-sm text-muted-foreground">One file with everything above, all time controls and every game. It contains names of children: share it only behind a login.</p>
+            <p *ngIf="saveError" role="alert" class="text-sm text-destructive">{{ saveError }}</p>
+          </section>
         </ng-container>
 
         <ng-template #facts let-results="results" let-ratingChange="ratingChange" let-withMoves="withMoves">
@@ -223,6 +210,7 @@ export class TournamentsComponent implements OnInit {
   readonly score = formatScore;
   readonly change = formatChange;
   readonly tone = changeTone;
+  readonly titleOf = titleOfClass;
   readonly Trophy = Trophy;
   readonly TrendingUp = TrendingUp;
   readonly Target = Target;
@@ -300,7 +288,6 @@ export class TournamentsComponent implements OnInit {
 
   gamesWithMoves({ moves, results }: ClassReport) { return `From ${moves.games} of ${results.played} games`; }
 
-  titleOf(timeClass: string | null): string {
-    return timeClass ? timeClass.charAt(0).toUpperCase() + timeClass.slice(1) : 'Time control unknown';
-  }
+  /** All topics in one line, as in the middle of a sentence */
+  topicsOf(group: ClassReport) { return group.nextSteps.map(step => step.title.charAt(0).toLowerCase() + step.title.slice(1)).join('; '); }
 }

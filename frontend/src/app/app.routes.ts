@@ -61,6 +61,11 @@ export const routes: Routes = [
     canActivate: [authGuard]
   },
   {
+    path: 'blunders/work-on',
+    loadComponent: () => import('./pages/work-on/work-on.component').then(m => m.WorkOnComponent),
+    canActivate: [authGuard]
+  },
+  {
     path: 'insights',
     loadComponent: () => import('./pages/insights/insights.component').then(m => m.InsightsComponent),
     canActivate: [authGuard]

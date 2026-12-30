@@ -130,6 +130,11 @@ All colors MUST be HSL.
     @apply text-xl sm:text-2xl font-bold leading-tight tracking-tight;
   }
 
+  /* A section that is closed until asked for */
+  .fold > summary {
+    @apply cursor-pointer px-4 py-4 sm:px-6 text-lg sm:text-xl font-bold leading-tight tracking-tight;
+  }
+
   .field {
     @apply h-11 rounded-md border border-input bg-background px-3 text-base;
   }

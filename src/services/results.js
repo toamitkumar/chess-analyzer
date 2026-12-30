@@ -92,7 +92,7 @@ async function loadResults(db, userId) {
         // A colour the user settled is kept with the game.
         return { ...round, ownRating: player.rating, color: game?.user_color || round.color, gameId: game?.id || null };
       })
-      : own.map(roundOfGame);
+      : own.map(roundOfGame).sort((a, b) => a.round - b.round);
     return {
       id: row.id, name: row.name, startDate: dotted(row.start_date || own[0]?.date), endDate: dotted(row.end_date), location: row.location,
       timeClass: classOf(row, own), chessResultsId: row.chess_results_id || null, player, rounds, results: summarise(rounds)

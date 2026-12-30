@@ -21,7 +21,7 @@ const NO_NAME = new Set(['', 'white', 'black', 'anonymous', 'unknown', 'nn', 'pl
 /** WhatsApp puts "[24/12/26, 3:15 pm] Name: " or "24/12/2026, 15:15 - Name: " before a copied message. */
 function removeChatText(text) {
   return String(text || '')
-    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
     .replace(/[\u00a0\u202f]/g, ' ')
     .replace(/\r\n?/g, '\n')
     .replace(/^\[[^\]"%\n]*\d{1,2}[:.]\d{2}[^\]"%\n]*\] [^:\n"]{1,60}: ?/gm, '')
@@ -111,7 +111,8 @@ function checkRoundPgn(text, round = {}, otherGames = []) {
   const chess = new Chess();
   const answer = () => {
     const moves = chess.history();
-    return { ok: errors.length === 0, errors, warnings, colorConflict, colorWarning, moves, movesCount: Math.ceil(moves.length / 2), tags };
+    const final = chess.isCheckmate() ? (chess.turn() === 'w' ? '0-1' : '1-0') : chess.isStalemate() ? '1/2-1/2' : null;
+    return { ok: errors.length === 0, errors, warnings, colorConflict, colorWarning, moves, movesCount: Math.ceil(moves.length / 2), tags, final };
   };
 
   const several = parts.tagBlocks > 1 || parts.movesBeforeTags ||
@@ -160,7 +161,7 @@ function checkRoundPgn(text, round = {}, otherGames = []) {
     return answer();
   }
 
-  const final = chess.isCheckmate() ? (chess.turn() === 'w' ? '0-1' : '1-0') : chess.isStalemate() ? '1/2-1/2' : null;
+  const { final } = answer();
   const written = ['1-0', '0-1', '1/2-1/2'].find(result => result === tags.Result) ||
     (kept.trim().match(/(?:^|\s)(1-0|0-1|1\/2-1\/2)$/) || [])[1];
   if (round.result && final && final !== round.result) {
@@ -228,4 +229,6 @@ function assignGames(text, rounds, player) {
   return { placed, unplaced };
 }
 
-module.exports = { checkRoundPgn, removeChatText, assignGames };
+const tagsOf = text => split(removeChatText(text)).tags;
+
+module.exports = { checkRoundPgn, removeChatText, assignGames, splitGames, tagsOf };

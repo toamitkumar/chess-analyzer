@@ -36,7 +36,9 @@ When the tournament is finished, open the **Upload** page and paste the player's
 
 Then add the moves: choose PGN files (one file can hold several games) or paste one game next to its round. Each game is checked against its round. PGNs are optional: every round counts in the results, and games can be added later.
 
-The time control, ratings, dates and results always come from chess-results, not from the PGN. Details are in [ADR 011](docs/adr/011-chess-results-link-and-pgns.md).
+If an event is not on chess-results, choose **No link** and add all its PGNs. The app reads the round, date, opponent, ratings, colour and result from the files, and you correct them in one table. Such an event counts only the games you add. If you find its link later, import the link: the games move to their rounds and are not counted twice.
+
+With a link, the time control, ratings, dates and results always come from chess-results, not from the PGN. Details are in [ADR 011](docs/adr/011-chess-results-link-and-pgns.md).
 
 ### Compare months, and send a page to the coach
 

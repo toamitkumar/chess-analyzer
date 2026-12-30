@@ -22,12 +22,19 @@ type Round = TournamentResults['rounds'][number];
         <ng-container *ngIf="tournament as t">
           <div>
             <h1 class="text-3xl sm:text-4xl font-bold tracking-tight mb-2">{{ t.name }}</h1>
-            <p class="text-sm sm:text-base text-muted-foreground">{{ dates(t.startDate, t.endDate) }}<ng-container *ngIf="t.player?.rating">, rated {{ t.player?.rating }}</ng-container></p>
+            <p class="text-sm sm:text-base text-muted-foreground">{{ dates(t.startDate, t.endDate) }}<ng-container *ngIf="t.player?.rating">, rated {{ t.player?.rating }}</ng-container><span *ngIf="!t.chessResultsId" class="badge ml-2">From PGNs</span></p>
           </div>
 
           <section class="panel">
-            <div class="panel-head"><h2 class="panel-title">Results, all {{ t.rounds.length }} rounds</h2></div>
+            <div class="panel-head"><h2 class="panel-title">{{ t.chessResultsId ? 'Results, all ' + t.rounds.length + ' rounds' : 'Results, based on ' + t.rounds.length + (t.rounds.length === 1 ? ' game' : ' games') }}</h2></div>
             <div class="p-4 sm:p-6 space-y-3">
+            <div *ngIf="!t.chessResultsId" class="space-y-3 pb-3">
+              <p class="text-sm text-muted-foreground">Only the games you added count here. Byes and games without a PGN are missing.</p>
+              <div class="flex flex-wrap gap-3">
+                <a routerLink="/upload" [queryParams]="{ name: t.name }" class="button-secondary">Add games</a>
+                <a routerLink="/upload" [queryParams]="{ event: t.id }" class="button-secondary">Add its chess-results link</a>
+              </div>
+            </div>
             <dl class="grid grid-cols-2 md:grid-cols-4 gap-4 tabular-nums">
               <div *ngFor="let fact of resultFacts"><dt class="text-sm text-muted-foreground">{{ fact.label }}</dt><dd class="text-2xl font-bold" [ngClass]="fact.tone ?? ''">{{ fact.value }}</dd></div>
             </dl>

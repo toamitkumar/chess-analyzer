@@ -140,6 +140,7 @@ export interface ImportCheck {
   startDate: string | null;
   endDate: string | null;
   notice: string | null;
+  earlierEvent: { id: number; name: string } | null;
   player: { name: string; rating: number | null; performance: number | null; ratingChange: number | null; points: number | null; rank: number | null };
   ready: number;
   rounds: ImportRound[];
@@ -151,6 +152,29 @@ export interface ImportRequest {
   games: Record<number, string>;
   colors: Record<number, Color>;
   text?: string;
+  eventId?: number | null;
+}
+
+export interface PgnFile { name: string; text: string }
+
+/** A game of an event without a link; the first eight are what the user can correct */
+export interface EventRow extends Pick<ImportRound, 'text' | 'round' | 'date' | 'opponentRating' | 'color' | 'links' | 'movesCount' | 'errors' | 'warnings' | 'askColor' | 'ready' | 'gameId' | 'unchanged'> {
+  opponent: string | null;
+  ownRating: number | null;
+  result: '1-0' | '0-1' | '1/2-1/2' | null;
+  /** Already stored in another tournament */
+  elsewhere: boolean;
+}
+
+export interface EventCheck extends Pick<ImportCheck, 'name' | 'timeControl' | 'timeClass' | 'ready'> {
+  errors: string[];
+  warnings: string[];
+  rounds: EventRow[];
+}
+
+export interface EventRequest {
+  event: { name: string | null; timeControl: string | null; games: Array<Pick<EventRow, 'text' | 'round' | 'date' | 'opponent' | 'opponentRating' | 'ownRating' | 'color' | 'result'>> };
+  files: PgnFile[];
 }
 
 export interface ImportJob {
@@ -271,6 +295,14 @@ export class ChessApiService {
     return this.http.post<ImportJob>(`${this.baseUrl}/tournament-import/start`, request);
   }
 
+  checkEvent(request: EventRequest): Observable<EventCheck> {
+    return this.http.post<EventCheck>(`${this.baseUrl}/tournament-import/check`, request);
+  }
+
+  startEvent(request: EventRequest): Observable<ImportJob> {
+    return this.http.post<ImportJob>(`${this.baseUrl}/tournament-import/start`, request);
+  }
+
   getImport(id: string): Observable<ImportJob> {
     return this.http.get<ImportJob>(`${this.baseUrl}/tournament-import/${id}`);
   }
@@ -287,9 +319,6 @@ export class ChessApiService {
     return this.http.post(`${this.baseUrl}/upload`, formData);
   }
 
-  submitManualPGN(data: any): Observable<any> {
-    return this.http.post(`${this.baseUrl}/manual-pgn`, data);
-  }
 
   getGame(gameId: number): Observable<any> {
     return this.http.get(`${this.baseUrl}/games/${gameId}`);

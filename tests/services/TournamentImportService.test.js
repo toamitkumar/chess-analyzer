@@ -285,6 +285,26 @@ describe('ChessResults', () => {
     expect(result).toMatchObject({ name: 'Sample State Open 2026', timeControl: '60+30', startDate: '2026.06.05' });
     expect(page.calls.every(call => call.method === 'GET')).toBe(true);
   });
+  test.each([
+    ['https://s1.chess-results.com', 's1.chess-results.com', '60+30'],
+    ['https://chess-results.com.evil.example', 'chess-results.com', null]
+  ])('the details button is pressed where %s sent the page', async (server, pressedAt, timeControl) => {
+    // As the real site: the plain address redirects, and a redirected form arrives as a plain page request
+    const { fetchImpl } = site(tournament(), [OTHER]);
+    const pressed = [];
+    const redirecting = async (address, options = {}) => {
+      const url = new URL(address);
+      if (options.method === 'POST') pressed.push(url.hostname);
+      const moved = url.hostname === 'chess-results.com';
+      const response = await fetchImpl(address, moved ? { ...options, method: 'GET' } : options);
+      Object.defineProperty(response, 'url', { value: moved ? server + url.pathname + url.search : address });
+      return response;
+    };
+    const read = await new ChessResults({ fetchImpl: redirecting }).load(LINK, {});
+    expect(pressed).toEqual([pressedAt]);
+    expect(read.timeControl).toBe(timeControl);
+  });
+
   test('when the button fails, name, dates, colours and results are still there', async () => {
     const result = await new ChessResults(site(tournament(), [], { buttonWorks: false })).load(LINK);
     expect(result).toMatchObject({ name: 'Sample State Open 2026', timeControl: null, startDate: '2026.06.05', endDate: '2026.06.07' });

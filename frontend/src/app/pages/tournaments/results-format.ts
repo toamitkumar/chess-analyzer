@@ -1,4 +1,4 @@
-import { ResultRecord } from '../../services/chess-api.service';
+import { Period, ResultRecord } from '../../services/chess-api.service';
 
 /** Dates are stored as 2026.06.05, which Safari cannot read by itself. */
 export function formatDates(start: string | null, end?: string | null): string {
@@ -20,6 +20,12 @@ export const changeTone = (change: number | null | undefined) => (!change ? '' :
 export function formatMonth(month: string): string {
   const [year, number] = month.split('.').map(Number);
   return new Date(year, number - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+}
+
+/** Months are shown as 2026.06, and asked for as 2026-06. An empty one is left out. */
+export function periodOf(from: string, to: string): Period {
+  const month = (value: string) => value.replace('.', '-');
+  return { ...(from && { from: month(from) }), ...(to && { to: month(to) }) };
 }
 
 export const titleOfClass = (timeClass: string | null) =>

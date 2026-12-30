@@ -5,17 +5,16 @@ import { RouterModule } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { firstValueFrom } from 'rxjs';
 import { LayoutComponent } from '../../components/layout/layout.component';
-import { ChessApiService, ClassReport, Period, ResultRecord, TournamentReport } from '../../services/chess-api.service';
-import { GamesListComponent } from './games-list.component';
+import { ChessApiService, ClassReport, ResultRecord, TournamentReport } from '../../services/chess-api.service';
 import { TimeClassTabsComponent } from '../../components/time-class-tabs.component';
 import { StatCardComponent } from '../../components/stat-card.component';
 import { Target, TrendingUp, TriangleAlert, Trophy } from 'lucide-angular';
-import { changeTone, formatChange, formatDates, formatMonth, formatScore, titleOfClass } from './results-format';
+import { changeTone, formatChange, formatDates, formatMonth, formatScore, periodOf, titleOfClass } from './results-format';
 
 @Component({
   selector: 'app-tournaments',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LayoutComponent, GamesListComponent, StatCardComponent, TimeClassTabsComponent],
+  imports: [CommonModule, FormsModule, RouterModule, LayoutComponent, StatCardComponent, TimeClassTabsComponent],
   template: `
     <app-layout>
       <div class="space-y-8 pb-8">
@@ -127,7 +126,9 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore, titleO
               </li>
             </ul>
 
-            <app-games-list class="block" [tournaments]="group.tournaments"></app-games-list>
+            <a routerLink="/games" [queryParams]="{ time: group.timeClass, from: from || null, to: to || null }"
+              class="panel flex items-center justify-between gap-4 p-4 sm:px-6 transition-colors hover:border-accent">
+              <span><span class="font-bold">All games:</span> find them by opening, colour, result or opponent</span><span aria-hidden="true" class="text-xl">→</span></a>
 
             <details *ngIf="group.months.length" class="panel fold">
               <summary>Month by month</summary>
@@ -257,10 +258,7 @@ export class TournamentsComponent implements OnInit {
     this.saving = false;
   }
 
-  private period(): Period {
-    const month = (value: string) => value.replace('.', '-');
-    return { ...(this.from && { from: month(this.from) }), ...(this.to && { to: month(this.to) }) };
-  }
+  private period() { return periodOf(this.from, this.to); }
 
   /** Only when every tournament has one; a partial sum would mislead. */
   changeIn(group: ClassReport): number | null {

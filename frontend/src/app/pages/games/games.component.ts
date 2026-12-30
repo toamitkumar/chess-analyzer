@@ -1,482 +1,206 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import { HttpClientModule } from '@angular/common/http';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import { LayoutComponent } from '../../components/layout/layout.component';
-import { ChessApiService } from '../../services/chess-api.service';
+import { TimeClassTabsComponent } from '../../components/time-class-tabs.component';
+import { ChessApiService, ClassReport, TournamentResults } from '../../services/chess-api.service';
+import { expectsMoves, formatDates, formatMonth, periodOf } from '../tournaments/results-format';
 
-interface Game {
-  id: number;
-  white_player: string;
-  black_player: string;
-  result: string;
-  date: string;
-  event: string;
-  user_color: 'white' | 'black';
-  white_elo?: number;
-  black_elo?: number;
-  moves_count: number;
-  playerColor: 'white' | 'black';
-  // Analysis data
-  accuracy?: { white: number; black: number };
-  blunders?: number;
-  opening?: string;
-  eco?: string;
-}
+type Game = TournamentResults['rounds'][number] & { tournament: string; tournamentId: number; timeClass: string | null };
+const POINTS = { win: 1, draw: 0.5, loss: 0 };
+const PAGE_SIZE = 20;
+const NO_FILTER = { opening: '', color: '', outcome: '', strength: '', opponent: '' };
 
+/** Every round of one time class, newest first, to be narrowed down. Filters and page are in the address, so Back returns to them. */
 @Component({
   selector: 'app-games',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule, HttpClientModule, LayoutComponent],
+  imports: [CommonModule, FormsModule, RouterModule, LayoutComponent, TimeClassTabsComponent],
   template: `
     <app-layout>
-      <div class="space-y-8 pb-8">
-        <!-- Header Section -->
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 animate-fade-in">
-          <div>
-            <h1 class="text-3xl sm:text-4xl lg:text-5xl font-bold text-gradient tracking-tight mb-2">Game Analysis</h1>
-            <p class="text-sm sm:text-base text-muted-foreground">Review and analyze your chess games</p>
-          </div>
-          <div class="flex items-center gap-3">
-            <div class="flex items-center gap-2">
-              <label class="text-sm text-muted-foreground font-medium">Per page:</label>
-              <select 
-                [(ngModel)]="gamesPerPage"
-                (ngModelChange)="onGamesPerPageChange()"
-                class="flex h-9 w-16 items-center justify-center rounded-lg border-2 border-border/50 bg-card/80 backdrop-blur-sm px-2 py-1 text-sm font-medium shadow-md hover:border-primary/50 transition-all duration-300 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/50">
-                <option *ngFor="let option of gamesPerPageOptions" [value]="option">{{ option }}</option>
-              </select>
-            </div>
-            <div class="relative">
-              <select 
-                [(ngModel)]="filter"
-                (ngModelChange)="onFilterChange()"
-                class="flex h-11 w-[200px] items-center justify-between rounded-xl border-2 border-border/50 bg-card/80 backdrop-blur-sm px-4 py-2 text-sm font-medium shadow-lg hover:border-primary/50 hover:shadow-glow-primary transition-all duration-300 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary/50 appearance-none">
-                <option value="all">All Games</option>
-                <option value="wins">Wins Only</option>
-                <option value="losses">Losses Only</option>
-                <option value="draws">Draws Only</option>
-              </select>
-              <svg class="absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m6 9 6 6 6-6"/>
-              </svg>
-            </div>
-          </div>
+      <div class="mx-auto max-w-5xl space-y-6 pb-8">
+        <a routerLink="/tournaments" class="text-sm underline underline-offset-2">Tournaments</a>
+        <div>
+          <h1 class="page-title">Games</h1>
+          <p class="text-sm sm:text-base text-muted-foreground">Every round, newest first, also rounds without a PGN.</p>
         </div>
 
-        <!-- Games Grid -->
-        <div class="grid gap-4 sm:gap-6 animate-slide-up">
-          <div *ngFor="let game of filteredGames" 
-               class="group rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-xl hover:shadow-glow-primary hover:border-primary/50 transition-all duration-300 cursor-pointer overflow-hidden backdrop-blur-sm sm:hover:scale-[1.01] sm:hover:-translate-y-1"
-               [routerLink]="['/games', game.id]">
-            <div class="p-4 sm:p-6 bg-gradient-to-br from-primary/5 to-transparent">
-              <div class="flex flex-col sm:flex-row items-start sm:items-start justify-between gap-3 sm:gap-0">
-                <div class="flex-1 space-y-3 w-full">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span [class]="'inline-flex items-center rounded-full px-3 py-1 text-xs font-bold shadow-md ' + getResultBadgeClass(game.result, game.playerColor)">
-                      {{ getResultText(game.result, game.playerColor) }}
-                    </span>
-                    <span *ngIf="game.event" class="inline-flex items-center rounded-full border-2 border-border/50 px-3 py-1 text-xs font-semibold bg-card/80 backdrop-blur-sm shadow-md gap-1.5">
-                      <svg class="h-3 w-3 text-primary" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
-                        <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
-                        <path d="M4 22h16"/>
-                        <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/>
-                        <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/>
-                        <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>
-                      </svg>
-                      {{ game.event }}
-                    </span>
-                    <span class="text-xs sm:text-sm text-muted-foreground font-medium">{{ formatDate(game.date) }}</span>
-                  </div>
-                  
-                  <div class="flex items-center gap-2 text-sm">
-                    <div class="flex items-center gap-1.5">
-                      <!-- White King Icon -->
-                      <svg class="h-4 w-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M12 2v2m0 0h2m-2 0h-2m2 2v2m0 0c-3 0-5 2-5 5v2h10v-2c0-3-2-5-5-5zm-6 9v2h12v-2H6zm1 4l-1 5h12l-1-5H7z" 
-                              fill="currentColor" class="text-gray-300" stroke="currentColor" stroke-width="0.5"/>
-                      </svg>
-                      <span class="font-bold text-foreground">{{ game.white_player }}</span>
-                      <span class="text-xs text-muted-foreground" *ngIf="game.white_elo">({{ game.white_elo }})</span>
-                    </div>
-                    
-                    <span class="text-muted-foreground font-medium px-1">vs</span>
-                    
-                    <div class="flex items-center gap-1.5">
-                      <!-- Black King Icon -->
-                      <svg class="h-4 w-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M12 2v2m0 0h2m-2 0h-2m2 2v2m0 0c-3 0-5 2-5 5v2h10v-2c0-3-2-5-5-5zm-6 9v2h12v-2H6zm1 4l-1 5h12l-1-5H7z" 
-                              fill="currentColor" class="text-gray-700" stroke="currentColor" stroke-width="0.5"/>
-                      </svg>
-                      <span class="font-bold text-foreground">{{ game.black_player }}</span>
-                      <span class="text-xs text-muted-foreground" *ngIf="game.black_elo">({{ game.black_elo }})</span>
-                    </div>
-                  </div>
+        <div *ngIf="loading && !classes.length" role="status" class="panel p-6 space-y-4 animate-pulse"><span class="sr-only">Loading games</span><div class="h-7 w-1/2 rounded bg-muted"></div><div class="h-40 rounded bg-muted/60"></div></div>
+        <p *ngIf="error" role="alert" class="alert-error">{{ error }}</p>
+        <p *ngIf="!loading && !error && !months.length" class="panel p-6">No games yet. <a routerLink="/upload" class="underline underline-offset-2">Import a tournament</a></p>
 
-                  <!-- Analysis Data - Compact Design -->
-                  <div class="flex flex-wrap items-center gap-2 text-xs">
-                    <div class="flex items-center gap-1.5 px-2 py-1 rounded-md bg-muted/30">
-                      <svg class="h-3.5 w-3.5 text-muted-foreground" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M9 11H5a2 2 0 0 0-2 2v3c0 5.5 4.5 10 10 10s10-4.5 10-10v-3a2 2 0 0 0-2-2h-4"/>
-                        <path d="M9 7V4a2 2 0 0 1 4 0v3"/>
-                      </svg>
-                      <span class="font-semibold text-foreground">{{ game.moves_count }} moves</span>
-                    </div>
-                    
-                    <div *ngIf="game.accuracy" class="flex items-center gap-1.5 px-2 py-1 rounded-md bg-success/10">
-                      <svg class="h-3.5 w-3.5 text-success" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M9 12l2 2 4-4"/>
-                        <circle cx="12" cy="12" r="10"/>
-                      </svg>
-                      <span class="font-semibold text-success">{{ getPlayerAccuracy(game) }}%</span>
-                    </div>
-                    
-                    <div *ngIf="game.blunders !== undefined && game.blunders > 0" class="flex items-center gap-1.5 px-2 py-1 rounded-md bg-destructive/10">
-                      <svg class="h-3.5 w-3.5 text-destructive" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="12" cy="12" r="10"/>
-                        <line x1="12" y1="8" x2="12" y2="12"/>
-                        <line x1="12" y1="16" x2="12.01" y2="16"/>
-                      </svg>
-                      <span class="font-semibold text-destructive">{{ game.blunders }} blunders</span>
-                    </div>
-                    
-                    <div *ngIf="game.opening" class="flex items-center gap-1.5 px-2 py-1 rounded-md bg-primary/10 max-w-full">
-                      <svg class="h-3.5 w-3.5 text-primary flex-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
-                        <polyline points="14,2 14,8 20,8"/>
-                      </svg>
-                      <span class="font-semibold text-primary truncate">{{ game.opening }}</span>
-                    </div>
-                  </div>
+        <ng-container *ngIf="months.length">
+          <app-time-class-tabs class="block" [classes]="classes" [current]="current" [count]="gameCount" (chosen)="choose($event)"></app-time-class-tabs>
+
+          <div class="grid grid-cols-2 gap-3 text-sm sm:flex sm:flex-wrap sm:items-end">
+            <label><span class="block text-muted-foreground mb-1">From</span>
+              <select [(ngModel)]="from" (ngModelChange)="load()" class="field w-full">
+                <option value="">First month</option><option *ngFor="let month of months" [value]="month">{{ monthName(month) }}</option>
+              </select></label>
+            <label><span class="block text-muted-foreground mb-1">To</span>
+              <select [(ngModel)]="to" (ngModelChange)="load()" class="field w-full">
+                <option value="">Latest month</option><option *ngFor="let month of months" [value]="month">{{ monthName(month) }}</option>
+              </select></label>
+            <label><span class="block text-muted-foreground mb-1">Colour</span>
+              <select [(ngModel)]="wanted.color" (ngModelChange)="filter()" class="field w-full">
+                <option value="">Both</option><option value="white">White</option><option value="black">Black</option>
+              </select></label>
+            <label><span class="block text-muted-foreground mb-1">Result</span>
+              <select [(ngModel)]="wanted.outcome" (ngModelChange)="filter()" class="field w-full">
+                <option value="">All</option><option value="win">Won</option><option value="draw">Draw</option><option value="loss">Lost</option>
+              </select></label>
+            <label><span class="block text-muted-foreground mb-1">Opponent's rating</span>
+              <select [(ngModel)]="wanted.strength" (ngModelChange)="filter()" class="field w-full">
+                <option value="">All</option><option value="higher">Same or higher</option><option value="lower">Lower</option>
+              </select></label>
+            <label><span class="block text-muted-foreground mb-1">Opponent's name</span>
+              <input type="search" [(ngModel)]="wanted.opponent" (ngModelChange)="filter()" class="field w-full"></label>
+            <label *ngIf="openings.length" class="col-span-2 min-w-0"><span class="block text-muted-foreground mb-1">Opening</span>
+              <select [(ngModel)]="wanted.opening" (ngModelChange)="filter()" class="field w-full max-w-full">
+                <option value="">All</option><option *ngFor="let name of openings" [value]="name">{{ name }}</option>
+              </select></label>
+            <button *ngIf="filtered" type="button" (click)="clear()" class="button-secondary col-span-2">Clear filters</button>
+          </div>
+
+          <section class="panel" aria-label="Games">
+            <p class="border-b border-border px-4 py-3 font-semibold sm:px-6" role="status">{{ shown.length ? points + ' from ' + shown.length + (shown.length === 1 ? ' round' : ' rounds') : 'No game fits these filters.' }}</p>
+            <ul class="divide-y divide-border">
+              <li *ngFor="let g of pageOfGames" class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-6">
+                <div class="min-w-0 flex-1">
+                  <p><span class="badge mr-2" [ngClass]="badges[g.outcome!]">{{ names[g.outcome!] }}</span><span class="font-semibold">{{ g.opponent }}</span><ng-container *ngIf="g.played"> ({{ g.opponentRating || 'no rating' }})</ng-container></p>
+                  <p class="mt-1 text-sm">{{ describe(g) }}</p>
+                  <p class="text-sm text-muted-foreground">{{ g.date ? dates(g.date) + ', ' : '' }}<a [routerLink]="['/tournaments', g.tournamentId]" class="underline underline-offset-2">{{ g.tournament }}</a>, round {{ g.round }}</p>
                 </div>
-
-                <button class="hidden sm:inline-flex items-center justify-center rounded-xl text-sm font-medium transition-all duration-300 hover:bg-primary/10 hover:text-primary h-12 w-12 flex-shrink-0 group-hover:scale-110">
-                  <svg class="h-6 w-6" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="m9 18 6-6-6-6"/>
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </div>
-          
-          <!-- Empty state when no games match filter -->
-          <div *ngIf="!loading && filteredGames.length === 0" class="text-center py-12 sm:py-16 animate-fade-in">
-            <div class="rounded-2xl border-2 border-border/30 bg-card/50 backdrop-blur-sm p-8 sm:p-12 max-w-md mx-auto">
-              <svg class="w-16 h-16 sm:w-20 sm:h-20 mx-auto mb-4 text-muted-foreground/30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-              </svg>
-              <p class="text-lg sm:text-xl font-bold text-foreground mb-2">No {{ getFilterDisplayName() }} found</p>
-              <p class="text-sm text-muted-foreground">{{ getEmptyStateMessage() }}</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Loading State -->
-        <div *ngIf="loading" class="flex flex-col justify-center items-center py-12 sm:py-16 animate-fade-in">
-          <div class="relative">
-            <div class="w-12 h-12 sm:w-16 sm:h-16 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
-            <div class="absolute inset-0 w-12 h-12 sm:w-16 sm:h-16 border-4 border-transparent border-t-accent rounded-full animate-spin" style="animation-duration: 1.5s;"></div>
-          </div>
-          <p class="text-muted-foreground mt-6 text-sm font-medium">Loading games...</p>
-        </div>
-
-        <!-- Error State -->
-        <div *ngIf="error" class="rounded-xl sm:rounded-2xl border-2 border-destructive/30 bg-gradient-to-br from-destructive/10 to-destructive/5 p-4 sm:p-6 shadow-xl animate-slide-up">
-          <div class="flex items-start gap-3 sm:gap-4">
-            <div class="flex-shrink-0 p-2 rounded-lg bg-destructive/20">
-              <svg class="w-5 h-5 sm:w-6 sm:h-6 text-destructive" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-              </svg>
-            </div>
-            <div>
-              <h3 class="text-base sm:text-lg font-bold text-destructive mb-1">Error Loading Games</h3>
-              <p class="text-sm text-foreground/80">{{ error }}</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Pagination Controls -->
-        <div *ngIf="!loading && totalPages > 1" class="flex flex-col sm:flex-row items-center justify-between gap-4 border-t-2 border-border/30 pt-6 animate-fade-in">
-          <div class="text-xs sm:text-sm text-muted-foreground font-medium order-2 sm:order-1">
-            Showing <span class="font-bold text-foreground">{{ (currentPage - 1) * gamesPerPage + 1 }}</span> to <span class="font-bold text-foreground">{{ Math.min(currentPage * gamesPerPage, totalFilteredGames) }}</span> of <span class="font-bold text-foreground">{{ totalFilteredGames }}</span> games
-          </div>
-          <div class="flex items-center gap-2 order-1 sm:order-2">
-            <button 
-              (click)="previousPage()"
-              [disabled]="currentPage === 1"
-              class="inline-flex items-center justify-center rounded-lg text-sm font-medium transition-all duration-300 disabled:pointer-events-none disabled:opacity-30 border-2 border-border/50 bg-card/80 backdrop-blur-sm hover:bg-primary hover:text-primary-foreground hover:border-primary shadow-md hover:shadow-lg h-9 w-9 sm:h-10 sm:w-10">
-              <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m15 18-6-6 6-6"/>
-              </svg>
-            </button>
-            
-            <div class="flex items-center gap-1 sm:gap-2">
-              <button 
-                *ngFor="let page of [].constructor(totalPages); let i = index"
-                (click)="goToPage(i + 1)"
-                [class]="'inline-flex items-center justify-center rounded-lg text-sm font-bold transition-all duration-300 h-9 w-9 sm:h-10 sm:w-10 shadow-md ' + (currentPage === i + 1 ? 'bg-primary text-primary-foreground border-2 border-primary scale-110 shadow-glow-primary' : 'border-2 border-border/50 bg-card/80 backdrop-blur-sm hover:bg-accent hover:border-accent hover:scale-105')">
-                {{ i + 1 }}
-              </button>
-            </div>
-            
-            <button 
-              (click)="nextPage()"
-              [disabled]="currentPage === totalPages"
-              class="inline-flex items-center justify-center rounded-lg text-sm font-medium transition-all duration-300 disabled:pointer-events-none disabled:opacity-30 border-2 border-border/50 bg-card/80 backdrop-blur-sm hover:bg-primary hover:text-primary-foreground hover:border-primary shadow-md hover:shadow-lg h-9 w-9 sm:h-10 sm:w-10">
-              <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m9 18 6-6-6-6"/>
-              </svg>
-            </button>
-          </div>
-        </div>
+                <p *ngIf="g.game as game" class="flex shrink-0 flex-wrap gap-x-4 text-sm">
+                  <a [href]="game.links.lichess" target="_blank" rel="noopener" class="py-1 underline underline-offset-2">Lichess</a>
+                  <a [href]="game.links.chessCom" target="_blank" rel="noopener" class="py-1 underline underline-offset-2">Chess.com</a>
+                  <a [routerLink]="['/games', g.gameId]" class="py-1 underline underline-offset-2">Move list</a>
+                </p>
+              </li>
+            </ul>
+            <nav *ngIf="pages > 1" aria-label="Pages" class="flex items-center justify-between gap-3 border-t border-border px-4 py-3 sm:px-6">
+              <button type="button" (click)="goTo(page - 1)" [disabled]="page === 1" class="button-secondary">Previous</button>
+              <span class="text-center text-sm">Page {{ page }} of {{ pages }}</span>
+              <button type="button" (click)="goTo(page + 1)" [disabled]="page === pages" class="button-secondary">Next</button>
+            </nav>
+          </section>
+        </ng-container>
       </div>
     </app-layout>
   `
 })
 export class GamesComponent implements OnInit {
-  filter = 'all';
-  games: Game[] = [];
+  readonly names = { win: 'Won', draw: 'Draw', loss: 'Lost' };
+  readonly badges = { win: 'badge-good', draw: '', loss: 'badge-bad' };
+  readonly dates = formatDates;
+  readonly monthName = formatMonth;
+  readonly gameCount = (group: ClassReport) => group.tournaments.reduce((sum, t) => sum + t.rounds.filter(r => r.outcome).length, 0);
+  classes: ClassReport[] = [];
+  months: string[] = [];
+  from = '';
+  to = '';
+  wanted = { ...NO_FILTER };
+  openings: string[] = [];
+  shown: Game[] = [];
+  points = 0;
+  page = 1;
   loading = true;
-  error: string | null = null;
-  
-  // Pagination properties
-  currentPage = 1;
-  gamesPerPage = 10;
-  gamesPerPageOptions = [5, 10, 20, 50];
-  
-  // Make Math available in template
-  Math = Math;
+  error = '';
+  private timeClass: string | null = null;
+  private games: Game[] = [];
+  private lastLoad = 0;
 
-  constructor(private chessApi: ChessApiService) {}
+  constructor(private chessApi: ChessApiService, private route: ActivatedRoute, private router: Router) {}
 
   ngOnInit() {
-    this.loadGames();
+    const address = this.route.snapshot.queryParamMap;
+    this.timeClass = address.get('time');
+    this.from = address.get('from') ?? '';
+    this.to = address.get('to') ?? '';
+    for (const key of Object.keys(NO_FILTER) as Array<keyof typeof NO_FILTER>) this.wanted[key] = address.get(key) ?? '';
+    return this.load(Number(address.get('page')) || 1);
   }
 
-  loadGames() {
+  async load(page = 1) {
+    const load = ++this.lastLoad;
     this.loading = true;
-    this.error = null;
-    
-    this.chessApi.getGames().subscribe({
-      next: async (games) => {
-        // Process games and add analysis data
-        const gamesWithAnalysis = await Promise.all(
-          games.map(async (game) => { // Show all games
-            const gameWithColor = {
-              ...game,
-              playerColor: game.user_color as 'white' | 'black'
-            };
-            
-            try {
-              const [analysis, gameBlunders] = await Promise.all([
-                this.chessApi.getGameAnalysis(game.id).toPromise(),
-                this.chessApi.getGameBlunders(game.id).toPromise()
-              ]);
+    this.error = '';
+    try {
+      const report = await firstValueFrom(this.chessApi.getTournamentReport(periodOf(this.from, this.to)));
+      // A slower answer to an earlier choice of months
+      if (load !== this.lastLoad) return;
+      this.classes = report.classes;
+      this.months = report.months;
+      this.collect(page);
+    } catch {
+      if (load === this.lastLoad) this.error = 'The games could not be loaded. Reload the page to try again.';
+    }
+    if (load === this.lastLoad) this.loading = false;
+  }
 
-              // Count blunders from blunder_details table (single source of truth)
-              const blunderCount = gameBlunders?.length || 0;
+  /** The chosen time class, else the one with the most rounds */
+  get current(): ClassReport | null {
+    return this.classes.find(group => (group.timeClass ?? '') === this.timeClass) ?? this.classes[0] ?? null;
+  }
 
-              // Extract ECO and opening from PGN content
-              const ecoMatch = analysis.game?.pgn_content?.match(/\[ECO "([^"]+)"\]/);
-              const eco = ecoMatch ? ecoMatch[1] : undefined;
+  get pages() { return Math.max(1, Math.ceil(this.shown.length / PAGE_SIZE)); }
+  get pageOfGames() { return this.shown.slice((this.page - 1) * PAGE_SIZE, this.page * PAGE_SIZE); }
+  get filtered() { return Object.values(this.wanted).some(value => value); }
 
-              // Calculate accuracy based on centipawn loss
-              const accuracy = this.calculateAccuracyFromAnalysis(analysis.analysis, gameWithColor.playerColor);
+  choose(timeClass: string | null) {
+    this.timeClass = timeClass ?? '';
+    this.collect();
+  }
 
-              return {
-                ...gameWithColor,
-                blunders: blunderCount,
-                eco: eco,
-                opening: game.opening || 'Unknown Opening', // Use opening from backend API
-                accuracy: accuracy
-              };
-            } catch (error) {
-              console.warn(`Failed to load analysis for game ${game.id}:`, error);
-              return gameWithColor;
-            }
-          })
-        );
-        
-        // Sort games by date (newest first)
-        this.games = gamesWithAnalysis.sort((a, b) => {
-          const dateA = new Date(a.date.replace(/\./g, '-'));
-          const dateB = new Date(b.date.replace(/\./g, '-'));
-          return dateB.getTime() - dateA.getTime();
-        });
-        
-        this.loading = false;
-        console.log('Games with analysis loaded:', this.games);
-      },
-      error: (err) => {
-        this.error = err.message || 'Failed to load games';
-        this.loading = false;
-        console.error('Error loading games:', err);
-      }
+  clear() {
+    this.wanted = { ...NO_FILTER };
+    this.filter();
+  }
+
+  goTo(page: number) {
+    this.filter(page);
+    window.scrollTo({ top: 0 });
+  }
+
+  private collect(page = 1) {
+    this.games = (this.current?.tournaments ?? []).flatMap(t => t.rounds.filter(r => r.outcome)
+      .map(r => ({ ...r, tournament: t.name, tournamentId: t.id, timeClass: t.timeClass })).reverse());
+    this.openings = [...new Set(this.games.map(g => g.game?.opening).filter((name): name is string => !!name))].sort();
+    if (!this.openings.includes(this.wanted.opening)) this.wanted.opening = '';
+    this.filter(page);
+  }
+
+  filter(page = 1) {
+    const { opening, color, outcome, strength } = this.wanted;
+    const opponent = this.wanted.opponent.trim().toLowerCase();
+    this.shown = this.games.filter(g =>
+      (!opening || g.game?.opening === opening) &&
+      (!color || (g.played && g.color === color)) &&
+      (!outcome || g.outcome === outcome) &&
+      (!strength || this.strengthOf(g) === strength) &&
+      (!opponent || g.opponent.toLowerCase().includes(opponent)));
+    this.points = this.shown.reduce((sum, g) => sum + POINTS[g.outcome!], 0);
+    this.page = Math.min(Math.max(1, Math.floor(page)), this.pages);
+    const address = { time: this.current?.timeClass, from: this.from, to: this.to, ...this.wanted, page: this.page > 1 ? this.page : null };
+    this.router.navigate([], {
+      relativeTo: this.route, replaceUrl: true,
+      queryParams: Object.fromEntries(Object.entries(address).filter(([, value]) => value))
     });
   }
 
-  get filteredGames(): Game[] {
-    let filtered = this.games;
-    
-    if (this.filter !== 'all') {
-      filtered = this.games.filter(game => {
-        const isWin = (game.result === '1-0' && game.playerColor === 'white') || 
-                      (game.result === '0-1' && game.playerColor === 'black');
-        const isDraw = game.result === '1/2-1/2';
-        const isLoss = !isWin && !isDraw;
-        
-        switch (this.filter) {
-          case 'wins': return isWin;
-          case 'losses': return isLoss;
-          case 'draws': return isDraw;
-          default: return true;
-        }
-      });
-    }
-    
-    // Apply pagination
-    const startIndex = (this.currentPage - 1) * this.gamesPerPage;
-    const endIndex = startIndex + this.gamesPerPage;
-    return filtered.slice(startIndex, endIndex);
+  describe(g: Game): string {
+    if (!g.played) return 'Bye or forfeit';
+    const parts = [g.color === 'white' ? 'White' : g.color === 'black' ? 'Black' : 'Colour unknown'];
+    if (!g.game) return `${parts[0]}, ${expectsMoves(g.timeClass) ? 'no PGN' : 'result only'}`;
+    parts.push(g.game.opening || 'Opening unknown');
+    if (g.game.analysed) parts.push(`${g.game.accuracy}% accuracy`, `${g.game.blunders} ${g.game.blunders === 1 ? 'blunder' : 'blunders'}`);
+    return parts.join(', ');
   }
 
-  get totalFilteredGames(): number {
-    if (this.filter === 'all') return this.games.length;
-    
-    return this.games.filter(game => {
-      const isWin = (game.result === '1-0' && game.playerColor === 'white') || 
-                    (game.result === '0-1' && game.playerColor === 'black');
-      const isDraw = game.result === '1/2-1/2';
-      const isLoss = !isWin && !isDraw;
-      
-      switch (this.filter) {
-        case 'wins': return isWin;
-        case 'losses': return isLoss;
-        case 'draws': return isDraw;
-        default: return true;
-      }
-    }).length;
-  }
-
-  get totalPages(): number {
-    return Math.ceil(this.totalFilteredGames / this.gamesPerPage);
-  }
-
-  formatDate(dateStr: string): string {
-    // Convert "2025.10.24" format to readable date
-    const parts = dateStr.split('.');
-    if (parts.length === 3) {
-      const date = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
-      return date.toLocaleDateString();
-    }
-    return dateStr;
-  }
-
-  getResultBadgeClass(result: string, playerColor: 'white' | 'black'): string {
-    const isWin = (result === '1-0' && playerColor === 'white') || 
-                  (result === '0-1' && playerColor === 'black');
-    const isDraw = result === '1/2-1/2';
-    
-    if (isWin) return 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300';
-    if (isDraw) return 'bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-300';
-    return 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300';
-  }
-
-  getResultText(result: string, playerColor: 'white' | 'black'): string {
-    const isWin = (result === '1-0' && playerColor === 'white') || 
-                  (result === '0-1' && playerColor === 'black');
-    const isDraw = result === '1/2-1/2';
-    
-    if (isWin) return 'Win';
-    if (isDraw) return 'Draw';
-    return 'Loss';
-  }
-
-  getFilterDisplayName(): string {
-    switch (this.filter) {
-      case 'wins': return 'wins';
-      case 'losses': return 'losses';
-      case 'draws': return 'draws';
-      default: return 'games';
-    }
-  }
-
-  getEmptyStateMessage(): string {
-    switch (this.filter) {
-      case 'wins': return 'You haven\'t won any games yet. Keep practicing!';
-      case 'losses': return 'Great! You haven\'t lost any games.';
-      case 'draws': return 'You haven\'t drawn any games yet. All your games have decisive results.';
-      default: return 'No games found. Upload some PGN files to get started.';
-    }
-  }
-
-  calculateAccuracy(analysis: any[], totalMoves: number): { white: number; black: number } {
-    if (!analysis || analysis.length === 0) return { white: 0, black: 0 };
-    
-    const whiteMoves = analysis.filter((_, i) => i % 2 === 0); // Odd indices (1st, 3rd, 5th...)
-    const blackMoves = analysis.filter((_, i) => i % 2 === 1); // Even indices (2nd, 4th, 6th...)
-    
-    const whiteAccuracy = whiteMoves.length > 0 ? 
-      Math.round((1 - (whiteMoves.reduce((sum, move) => sum + move.centipawn_loss, 0) / (whiteMoves.length * 100))) * 100) : 0;
-    const blackAccuracy = blackMoves.length > 0 ? 
-      Math.round((1 - (blackMoves.reduce((sum, move) => sum + move.centipawn_loss, 0) / (blackMoves.length * 100))) * 100) : 0;
-    
-    return { 
-      white: Math.max(0, Math.min(100, whiteAccuracy)), 
-      black: Math.max(0, Math.min(100, blackAccuracy)) 
-    };
-  }
-
-  calculateAccuracyFromAnalysis(analysis: any[], playerColor: 'white' | 'black'): { white: number; black: number } {
-    if (!analysis || analysis.length === 0) return { white: 0, black: 0 };
-    
-    // Separate moves by color (move_number 1, 3, 5... are white, 2, 4, 6... are black)
-    const whiteMoves = analysis.filter(move => move.move_number % 2 === 1);
-    const blackMoves = analysis.filter(move => move.move_number % 2 === 0);
-    
-    const calculatePlayerAccuracy = (moves: any[]) => {
-      if (moves.length === 0) return 0;
-      const avgCentipawnLoss = moves.reduce((sum, move) => sum + (move.centipawn_loss || 0), 0) / moves.length;
-      // Convert centipawn loss to accuracy percentage (lower loss = higher accuracy)
-      return Math.max(0, Math.min(100, Math.round(100 - (avgCentipawnLoss / 2))));
-    };
-    
-    return {
-      white: calculatePlayerAccuracy(whiteMoves),
-      black: calculatePlayerAccuracy(blackMoves)
-    };
-  }
-
-  getPlayerAccuracy(game: Game): number {
-    if (!game.accuracy) return 0;
-    return game.playerColor === 'white' ? game.accuracy.white : game.accuracy.black;
-  }
-
-  onFilterChange() {
-    this.currentPage = 1; // Reset to first page when filter changes
-  }
-
-  onGamesPerPageChange() {
-    this.currentPage = 1; // Reset to first page when changing page size
-  }
-
-  goToPage(page: number) {
-    if (page >= 1 && page <= this.totalPages) {
-      this.currentPage = page;
-    }
-  }
-
-  previousPage() {
-    if (this.currentPage > 1) {
-      this.currentPage--;
-    }
-  }
-
-  nextPage() {
-    if (this.currentPage < this.totalPages) {
-      this.currentPage++;
-    }
+  private strengthOf(g: Game): string | null {
+    if (!g.played || !g.opponentRating || !g.ownRating) return null;
+    return g.opponentRating >= g.ownRating ? 'higher' : 'lower';
   }
 }

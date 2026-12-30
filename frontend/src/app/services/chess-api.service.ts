@@ -294,10 +294,6 @@ export class ChessApiService {
     return this.http.post(`${this.baseUrl}/manual-pgn`, data);
   }
 
-  getGames(): Observable<any[]> {
-    return this.http.get<any[]>(`${this.baseUrl}/games`);
-  }
-
   getGame(gameId: number): Observable<any> {
     return this.http.get(`${this.baseUrl}/games/${gameId}`);
   }
@@ -312,10 +308,6 @@ export class ChessApiService {
 
   getGameAlternatives(gameId: number, moveNumber: number): Observable<any> {
     return this.http.get(`${this.baseUrl}/games/${gameId}/alternatives/${moveNumber}`);
-  }
-
-  getGameBlunders(gameId: number): Observable<any> {
-    return this.http.get(`${this.baseUrl}/games/${gameId}/blunders`);
   }
 
   getGameAccuracy(gameId: number): Observable<any> {

@@ -168,6 +168,20 @@ describe('TournamentImportService', () => {
     expect(analysis.calls).toBe(0);
   });
 
+  test.each([[false], [true]])('old uploads keep their move figures after a link-only import (already broken: %s)', async broken => {
+    const { buildReport } = require('../../src/services/report');
+    const t = await db.insertTournament({ name: 'Sample State Open 2026', eventType: 'classical', location: 'Pune', startDate: '2026.06.05', endDate: null, userId });
+    const g = await db.insertGame({ pgnFilePath: 'x', whitePlayer: 'One, Rival', blackPlayer: 'SamplePlayer1213', result: '1-0', userId }, g1);
+    await db.run("UPDATE games SET tournament_id = ?, user_color = 'black', date = '2026.06.05' WHERE id = ?", [t.id, g.id]);
+    for (let i = 1; i <= 7; i++) await db.run('INSERT INTO analysis (game_id, move_number, move, evaluation, centipawn_loss, is_blunder) VALUES (?,?,?,0,10,FALSE)', [g.id, i, 'x']);
+    const figures = async () => (await buildReport(db, userId)).classes[0].moves.games;
+    if (broken) await service.saveTournament(await service.chessResults.load(LINK, await service.playerOf(userId)), userId);
+    expect(await figures()).toBe(broken ? 0 : 1);
+    await run({ text: '' });
+    const all = await games();
+    expect({ after: await figures(), rows: all.length, id: all[0].id, round: all[0].round, engine: analysis.calls }).toEqual({ after: 1, rows: 1, id: g.id, round: '1', engine: 0 });
+  });
+
   test('the link alone is enough, and every round counts', async () => {
     expect(await run({ text: '' })).toEqual([]);
     const [entry] = await loadResults(db, userId);
@@ -271,6 +285,26 @@ describe('ChessResults', () => {
     expect(result).toMatchObject({ name: 'Sample State Open 2026', timeControl: '60+30', startDate: '2026.06.05' });
     expect(page.calls.every(call => call.method === 'GET')).toBe(true);
   });
+  test.each([
+    ['https://s1.chess-results.com', 's1.chess-results.com', '60+30'],
+    ['https://chess-results.com.evil.example', 'chess-results.com', null]
+  ])('the details button is pressed where %s sent the page', async (server, pressedAt, timeControl) => {
+    // As the real site: the plain address redirects, and a redirected form arrives as a plain page request
+    const { fetchImpl } = site(tournament(), [OTHER]);
+    const pressed = [];
+    const redirecting = async (address, options = {}) => {
+      const url = new URL(address);
+      if (options.method === 'POST') pressed.push(url.hostname);
+      const moved = url.hostname === 'chess-results.com';
+      const response = await fetchImpl(address, moved ? { ...options, method: 'GET' } : options);
+      Object.defineProperty(response, 'url', { value: moved ? server + url.pathname + url.search : address });
+      return response;
+    };
+    const read = await new ChessResults({ fetchImpl: redirecting }).load(LINK, {});
+    expect(pressed).toEqual([pressedAt]);
+    expect(read.timeControl).toBe(timeControl);
+  });
+
   test('when the button fails, name, dates, colours and results are still there', async () => {
     const result = await new ChessResults(site(tournament(), [], { buttonWorks: false })).load(LINK);
     expect(result).toMatchObject({ name: 'Sample State Open 2026', timeControl: null, startDate: '2026.06.05', endDate: '2026.06.07' });

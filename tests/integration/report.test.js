@@ -61,7 +61,7 @@ test('only his own moves and blunders count', async () => {
   expect(first).toMatchObject({ analysed: true, moves: 3, loss: 60, blunders: 1 });
   expect(second).toMatchObject({ moves: 3, loss: 120, blunders: 0, positions: [] });
   // half-move 5 is White's third move; the link shows the position after 4 half-moves
-  expect(first.positions).toEqual([{ move: 3, phase: 'opening', played: 'd4', better: 'a3', loss: 20, link: `https://lichess.org/analysis/pgn/${MOVES.join('_')}?color=white#4` }]);
+  expect(first.positions).toEqual([{ id: expect.any(Number), studied: false, move: 3, phase: 'opening', played: 'd4', better: 'a3', loss: 20, link: `https://lichess.org/analysis/pgn/${MOVES.join('_')}?color=white#4` }]);
   expect(first.links.chessCom).toBe('https://www.chess.com/analysis?pgn=e4%20c5%20Nf3%20d6%20d4%20cxd4');
 });
 

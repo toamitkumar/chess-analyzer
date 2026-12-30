@@ -6,6 +6,7 @@ const GameStorageService = require('../../src/services/GameStorageService');
 const InsightsService = require('../../src/services/InsightsService');
 const DashboardService = require('../../src/services/DashboardService');
 const BlunderService = require('../../src/services/BlunderService');
+const blunderController = require('../../src/api/controllers/blunder.controller');
 
 describe('phases', () => {
   test.each([[1, 'opening'], [20, 'opening'], [21, 'middlegame'], [60, 'middlegame'], [61, 'endgame']])(
@@ -116,5 +117,35 @@ describe('insights and trends', () => {
     expect((await insights.getAccuracyByPhase(userId)).endgame).toEqual({ accuracy: 70, gamesWithData: 1 });
     const rows = await db.all('SELECT bd.phase FROM blunder_details bd JOIN games g ON g.id = bd.game_id WHERE g.user_id = ? ORDER BY g.date', [userId]);
     expect(rows.map(row => row.phase)).toEqual(['middlegame', 'endgame']);
+  });
+
+  // Last, because it adds a game
+  test('all of Insights can be asked for one time class and one colour', async () => {
+    const { id: rapid } = await db.get("SELECT id FROM tournaments WHERE user_id = ? AND event_type = 'rapid'", [userId]);
+    // The game itself says classical, as an older upload may; the class of the tournament counts
+    const id = await game(rapid, 1, { color: 'black', result: '1-0', date: '2026.08.01', moves: 20, loss: 150, blunderAt: 2 });
+    await db.run("INSERT INTO tactical_opportunities (game_id, move_number, player_color, tactic_type, was_found) VALUES (?, 2, 'black', 'fork', 1)", [id]);
+    await db.run("INSERT INTO opponent_blunders (game_id, move_number, player_color, opponent_piece, was_captured) VALUES (?, 2, 'black', 'N', 0)", [id]);
+    const read = async only => {
+      const dashboardOf = new Promise((resolve, reject) => {
+        blunderController.getDashboard({ userId, query: only }, { json: resolve, status: () => ({ json: reject }) });
+      });
+      const openings = await insights.getOpeningPerformance(userId, 10, only);
+      return {
+        phase: (await insights.getAccuracyByPhase(userId, only)).opening,
+        result: (await insights.getAccuracyByResult(userId, only)).overall.games,
+        ends: (await insights.getPhaseDistribution(userId, only)).totalGames,
+        openings: openings.reduce((sum, opening) => sum + opening.games, 0),
+        tactics: (await insights.getTacticalOpportunities(userId, only)).total,
+        free: (await insights.getFreePieces(userId, only)).total,
+        blunders: (await dashboardOf).overview.totalBlunders
+      };
+    };
+    const rapidOnly = { phase: { accuracy: 50, gamesWithData: 1 }, result: 1, ends: 1, openings: 1, tactics: 1, free: 1, blunders: 1 };
+    expect(await read({ timeClass: 'rapid' })).toEqual(rapidOnly);
+    expect(await read({ timeClass: 'rapid', color: 'black' })).toEqual(rapidOnly);
+    expect(await read({ timeClass: 'classical' })).toEqual({ phase: { accuracy: 80, gamesWithData: 3 }, result: 3, ends: 3, openings: 3, tactics: 0, free: 0, blunders: 2 });
+    expect(await read({ timeClass: 'blitz' })).toEqual({ phase: { accuracy: null, gamesWithData: 0 }, result: 0, ends: 0, openings: 0, tactics: 0, free: 0, blunders: 0 });
+    expect(await read({})).toMatchObject({ result: 4, blunders: 3 });
   });
 });

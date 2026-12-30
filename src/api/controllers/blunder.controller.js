@@ -7,6 +7,7 @@
 
 const { getDatabase } = require('../../models/database');
 const BlunderService = require('../../services/BlunderService');
+const { gameFilter } = require('../../services/results');
 
 class BlunderController {
   constructor() {
@@ -333,7 +334,7 @@ class BlunderController {
 
   /**
    * Get dashboard statistics
-   * GET /api/blunders/dashboard
+   * GET /api/blunders/dashboard?timeClass=&color=
    */
   async getDashboard(req, res) {
     try {
@@ -344,12 +345,14 @@ class BlunderController {
         throw new Error('Database not initialized');
       }
 
+      const filter = await gameFilter(database, req.userId, { timeClass: req.query.timeClass, color: req.query.color });
+
       // Get all blunders with game info (only actual blunders by the authenticated user, not mistakes or inaccuracies)
       const allBlunders = await database.all(`
         SELECT bd.*, g.white_player, g.black_player, g.date, g.event, g.user_color
         FROM blunder_details bd
         JOIN games g ON bd.game_id = g.id
-        WHERE g.user_id = ? AND bd.player_color = g.user_color AND bd.is_blunder = TRUE
+        WHERE g.user_id = ? AND bd.player_color = g.user_color AND bd.is_blunder = TRUE${filter}
         ORDER BY g.date DESC, bd.id DESC
       `, [req.userId]);
 
@@ -363,7 +366,7 @@ class BlunderController {
       ? allBlunders.reduce((max, b) => b.centipawn_loss > max.centipawn_loss ? b : max)
       : null;
 
-      const trend = await this.getBlunderService().getMonthlyTrend(req.userId);
+      const trend = await this.getBlunderService().getMonthlyTrend(req.userId, filter);
 
       // Aggregate by phase
       const byPhase = {

@@ -40,7 +40,7 @@ The time control, ratings, dates and results always come from chess-results, not
 
 ### Compare months, and send a page to the coach
 
-**Tournaments** compares months, tournaments and game phases, separately for classical, rapid and blitz. Choose the months at the top. It also names up to three topics to work on next, with links to the positions behind them, and **Find games** lists the games by opening, colour, result or opponent.
+**Tournaments** compares tournaments, separately for classical, rapid and blitz. Choose the months at the top. **Insights** compares the months, and shows what the moves say. From there, **All games** lists every round in pages, to be narrowed down by month, opening, colour, result or opponent, and **Work on** opens up to three topics to work on next, with links to the positions behind them.
 
 **Download coach page** saves the same as one file, `index.html`, with every game and links to Lichess and Chess.com. It holds names of children, so share it only behind a login. [docs/coach-page](docs/coach-page/README.md) explains how to publish it from a private GitHub repository to Cloudflare Pages. Details are in [ADR 013](docs/adr/013-monthly-report-and-coach-page.md).
 

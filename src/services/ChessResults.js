@@ -2,7 +2,7 @@
  * Reads one player's tournament from chess-results.com.
  *
  * Only the tournament and start numbers are taken from the pasted link; the address
- * is always built here, so no other host can be reached.
+ * is always built here, or is where chess-results itself sent us on its own servers.
  */
 
 const { parse } = require('node-html-parser');
@@ -212,7 +212,7 @@ class ChessResults {
 
   async readPlayer(tournamentId, snr) {
     const query = { art: 9, turdet: 'YES', snr };
-    const html = await this.get(tournamentId, query);
+    const { html, address } = await this.fetchPage(this.addressOf(tournamentId, query));
     // Older tournaments hide the time control and dates behind a button.
     const root = parse(html);
     const button = root.querySelectorAll('input').find(input => /tournament details/i.test(input.getAttribute('value') || ''));
@@ -225,7 +225,9 @@ class ChessResults {
       }
       form.set(button.getAttribute('name') || '', button.getAttribute('value'));
       try {
-        return parsePlayerPage(await this.get(tournamentId, query, form));
+        // The site spreads visitors over s1, s2 and so on by a redirect, and a redirect drops the form.
+        // So the button is pressed on the server that sent the page.
+        return parsePlayerPage((await this.fetchPage(address, form)).html);
       } catch (error) {
         if (!(error instanceof ImportError)) throw error;
       }
@@ -233,8 +235,16 @@ class ChessResults {
     return parsePlayerPage(html);
   }
 
-  async get(tournamentId, query, form = null) {
-    const url = `https://chess-results.com/tnr${tournamentId}.aspx?${new URLSearchParams({ lan: 1, ...query })}`;
+  addressOf(tournamentId, query) {
+    return `https://chess-results.com/tnr${tournamentId}.aspx?${new URLSearchParams({ lan: 1, ...query })}`;
+  }
+
+  async get(tournamentId, query) {
+    return (await this.fetchPage(this.addressOf(tournamentId, query))).html;
+  }
+
+  /** The page, and the address it came from after redirects (only if that is still chess-results). */
+  async fetchPage(url, form = null) {
     let response, html;
     try {
       response = await this.fetch(url, {
@@ -248,7 +258,8 @@ class ChessResults {
     }
     if (!response.ok) throw new ImportError(`chess-results answered with an error (${response.status}). Try again in a minute.`, 502);
     if (html.length > MAX_PAGE_LENGTH) throw new ImportError('The chess-results page is too large to read.', 502);
-    return html;
+    const last = response.url ? new URL(response.url) : null;
+    return { html, address: last?.protocol === 'https:' && HOST.test(last.hostname) ? last.href : url };
   }
 }
 

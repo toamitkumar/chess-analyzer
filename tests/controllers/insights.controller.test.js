@@ -28,7 +28,7 @@ describe('InsightsController', () => {
 
       await insightsController.getAccuracyByResult(mockReq, mockRes);
 
-      expect(insightsController.insightsService.getAccuracyByResult).toHaveBeenCalledWith('test-user-123', null);
+      expect(insightsController.insightsService.getAccuracyByResult).toHaveBeenCalledWith('test-user-123', { timeClass: null, color: null });
       expect(mockRes.json).toHaveBeenCalledWith({
         success: true,
         data: mockData
@@ -42,7 +42,7 @@ describe('InsightsController', () => {
 
       await insightsController.getAccuracyByResult(mockReq, mockRes);
 
-      expect(insightsController.insightsService.getAccuracyByResult).toHaveBeenCalledWith('test-user-123', 'white');
+      expect(insightsController.insightsService.getAccuracyByResult).toHaveBeenCalledWith('test-user-123', { timeClass: null, color: 'white' });
     });
 
     it('should return 500 on error', async () => {
@@ -73,7 +73,7 @@ describe('InsightsController', () => {
 
       await insightsController.getPhaseDistribution(mockReq, mockRes);
 
-      expect(insightsController.insightsService.getPhaseDistribution).toHaveBeenCalledWith('test-user-123', null);
+      expect(insightsController.insightsService.getPhaseDistribution).toHaveBeenCalledWith('test-user-123', { timeClass: null, color: null });
       expect(mockRes.json).toHaveBeenCalledWith({
         success: true,
         data: mockData
@@ -87,7 +87,7 @@ describe('InsightsController', () => {
 
       await insightsController.getPhaseDistribution(mockReq, mockRes);
 
-      expect(insightsController.insightsService.getPhaseDistribution).toHaveBeenCalledWith('test-user-123', 'black');
+      expect(insightsController.insightsService.getPhaseDistribution).toHaveBeenCalledWith('test-user-123', { timeClass: null, color: 'black' });
     });
 
     it('should return 500 on error', async () => {
@@ -116,7 +116,7 @@ describe('InsightsController', () => {
 
       await insightsController.getAccuracyByPhase(mockReq, mockRes);
 
-      expect(insightsController.insightsService.getAccuracyByPhase).toHaveBeenCalledWith('test-user-123', null);
+      expect(insightsController.insightsService.getAccuracyByPhase).toHaveBeenCalledWith('test-user-123', { timeClass: null, color: null });
       expect(mockRes.json).toHaveBeenCalledWith({
         success: true,
         data: mockData
@@ -130,7 +130,7 @@ describe('InsightsController', () => {
 
       await insightsController.getAccuracyByPhase(mockReq, mockRes);
 
-      expect(insightsController.insightsService.getAccuracyByPhase).toHaveBeenCalledWith('test-user-123', 'white');
+      expect(insightsController.insightsService.getAccuracyByPhase).toHaveBeenCalledWith('test-user-123', { timeClass: null, color: 'white' });
     });
 
     it('should return 500 on error', async () => {
@@ -157,7 +157,7 @@ describe('InsightsController', () => {
 
       await insightsController.getOpeningPerformance(mockReq, mockRes);
 
-      expect(insightsController.insightsService.getOpeningPerformance).toHaveBeenCalledWith('test-user-123', 10, null);
+      expect(insightsController.insightsService.getOpeningPerformance).toHaveBeenCalledWith('test-user-123', 10, { timeClass: null, color: null });
       expect(mockRes.json).toHaveBeenCalledWith({
         success: true,
         data: mockData
@@ -171,7 +171,7 @@ describe('InsightsController', () => {
 
       await insightsController.getOpeningPerformance(mockReq, mockRes);
 
-      expect(insightsController.insightsService.getOpeningPerformance).toHaveBeenCalledWith('test-user-123', 5, null);
+      expect(insightsController.insightsService.getOpeningPerformance).toHaveBeenCalledWith('test-user-123', 5, { timeClass: null, color: null });
     });
 
     it('should get opening performance with color filter', async () => {
@@ -182,7 +182,7 @@ describe('InsightsController', () => {
 
       await insightsController.getOpeningPerformance(mockReq, mockRes);
 
-      expect(insightsController.insightsService.getOpeningPerformance).toHaveBeenCalledWith('test-user-123', 15, 'white');
+      expect(insightsController.insightsService.getOpeningPerformance).toHaveBeenCalledWith('test-user-123', 15, { timeClass: null, color: 'white' });
     });
 
     it('should return 500 on error', async () => {

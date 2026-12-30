@@ -17,12 +17,12 @@ export interface Trend {
         <h3 class="text-sm font-medium text-muted-foreground uppercase tracking-wider">
           {{ title }}
         </h3>
-        <div [class]="getIconBgClasses()">
+        <div [class]="getIconBgClasses()" [class.max-sm:hidden]="compact">
           <lucide-angular [img]="icon" [class]="getIconColorClasses()"></lucide-angular>
         </div>
       </div>
       <div class="flex items-baseline justify-between">
-        <div class="text-4xl font-bold tracking-tight text-gradient">{{ value }}</div>
+        <div class="text-4xl font-bold tracking-tight text-gradient" [class.max-sm:text-2xl]="compact">{{ value }}</div>
         <div *ngIf="trend" [class]="getTrendClasses()">
           <span class="text-xs font-bold">{{ trend.isPositive ? '↑' : '↓' }}</span>
           <span class="ml-1">{{ Math.abs(trend.value) }}%</span>
@@ -40,10 +40,13 @@ export class StatCardComponent {
   @Input() trend?: Trend;
   @Input() variant: 'default' | 'success' | 'warning' | 'destructive' = 'default';
 
+  /** Two next to each other fit on a phone */
+  @Input() compact = false;
+
   Math = Math;
 
   getCardClasses(): string {
-    const baseClasses = 'rounded-xl border gradient-card text-card-foreground shadow-xl transition-all duration-300 p-6 card-shine group hover:shadow-2xl hover:-translate-y-1';
+    const baseClasses = 'rounded-xl border gradient-card text-card-foreground shadow-xl transition-all duration-300 h-full card-shine group hover:shadow-2xl hover:-translate-y-1';
 
     const variantClasses = {
       default: 'border-border hover:border-primary/50 hover:shadow-glow-primary',
@@ -52,7 +55,7 @@ export class StatCardComponent {
       destructive: 'border-border hover:border-destructive/50 hover:shadow-glow'
     };
 
-    return `${baseClasses} ${variantClasses[this.variant]}`;
+    return `${baseClasses} ${this.compact ? 'p-4 sm:p-6' : 'p-6'} ${variantClasses[this.variant]}`;
   }
 
   getIconBgClasses(): string {

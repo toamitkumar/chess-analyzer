@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { HttpClientModule } from '@angular/common/http';
 import { LayoutComponent } from '../../components/layout/layout.component';
-import { ChessApiService } from '../../services/chess-api.service';
+import { ChessApiService, NextStep } from '../../services/chess-api.service';
 import { StatCardComponent } from '../../components/stat-card.component';
 import { AlertTriangle, BarChart, TrendingDown, CheckCircle } from 'lucide-angular';
 
@@ -143,6 +143,16 @@ interface DashboardData {
           <h1 class="text-3xl sm:text-4xl lg:text-5xl font-bold text-gradient tracking-tight mb-2">Blunder Analysis Dashboard</h1>
           <p class="text-sm sm:text-base text-muted-foreground">Identify patterns and improve your chess</p>
         </div>
+
+        <a *ngIf="workOn as w" routerLink="/blunders/work-on" [queryParams]="{ time: w.timeClass }"
+          class="panel flex items-center justify-between gap-4 border-accent/30 bg-gradient-to-br from-accent/10 to-transparent p-4 sm:p-6 transition-colors hover:border-accent">
+          <span>
+            <span class="block text-sm font-medium text-muted-foreground">What to work on, {{ w.timeClass }}</span>
+            <span class="block text-xl sm:text-2xl font-bold tracking-tight">{{ w.step.title }}</span>
+            <span class="block text-sm sm:text-base">{{ w.step.why }}</span>
+          </span>
+          <span aria-hidden="true" class="text-2xl">→</span>
+        </a>
 
         <!-- Loading State -->
         <div *ngIf="loading" class="flex flex-col justify-center items-center py-12 sm:py-16 animate-fade-in">
@@ -429,10 +439,20 @@ export class BlundersComponent implements OnInit {
   TrendingDown = TrendingDown;
   CheckCircle = CheckCircle;
 
+  workOn: { timeClass: string | null; step: NextStep } | null = null;
+
   constructor(private apiService: ChessApiService) {}
 
   ngOnInit(): void {
     this.loadDashboardData();
+    // The page is complete without this card, so a failure here stays silent
+    this.apiService.getTournamentReport().subscribe({
+      next: report => {
+        const group = report.classes.find(item => item.nextSteps.length);
+        this.workOn = group ? { timeClass: group.timeClass, step: group.nextSteps[0] } : null;
+      },
+      error: () => {}
+    });
   }
 
   loadDashboardData(): void {

@@ -10,6 +10,7 @@
 const { getDatabase } = require('../models/database');
 const AccuracyCalculator = require('../models/accuracy-calculator');
 const { phaseOfHalfMove } = require('../models/game-phase');
+const { gameFilter } = require('./results');
 const TacticalOpportunityService = require('./TacticalOpportunityService');
 const OpponentBlunderService = require('./OpponentBlunderService');
 
@@ -21,10 +22,10 @@ class InsightsService {
   /**
    * Get accuracy breakdown by game result (win/draw/loss)
    * @param {string} userId - User ID
-   * @param {string|null} color - Optional filter by player color ('white' or 'black')
+   * @param {Object} only - { timeClass, color }, each optional
    * @returns {Promise<Object>} Accuracy stats grouped by result
    */
-  async getAccuracyByResult(userId, color = null) {
+  async getAccuracyByResult(userId, only = {}) {
     // All his moves of a group count equally, as in the accuracy on the dashboard
     let query = `
       SELECT g.result, g.user_color, COUNT(DISTINCT g.id) AS games,
@@ -36,10 +37,7 @@ class InsightsService {
     `;
     const params = [userId];
 
-    if (color) {
-      query += ' AND g.user_color = ?';
-      params.push(color);
-    }
+    query += await gameFilter(this.database, userId, only);
 
     query += ' GROUP BY g.result, g.user_color';
 
@@ -65,10 +63,10 @@ class InsightsService {
   /**
    * Get distribution of which game phase games typically end in
    * @param {string} userId - User ID
-   * @param {string|null} color - Optional filter by player color
+   * @param {Object} only - { timeClass, color }, each optional
    * @returns {Promise<Object>} Phase distribution stats
    */
-  async getPhaseDistribution(userId, color = null) {
+  async getPhaseDistribution(userId, only = {}) {
     let query = `
       SELECT 
         g.id,
@@ -79,10 +77,7 @@ class InsightsService {
     `;
     const params = [userId];
 
-    if (color) {
-      query += ' AND g.user_color = ?';
-      params.push(color);
-    }
+    query += await gameFilter(this.database, userId, only);
 
     const games = (await this.database.all(query, params)).filter(game => game.total_moves);
 
@@ -108,57 +103,33 @@ class InsightsService {
   }
 
   /**
-   * Get aggregate accuracy by game phase across all games
+   * Average accuracy by phase; null for a phase no game reached
    * @param {string} userId - User ID
-   * @param {string|null} color - Optional filter by player color
-   * @returns {Promise<Object>} Accuracy stats by phase
+   * @param {Object} only - { timeClass, color }, each optional
+   * @returns {Promise<Object>} { opening, middlegame, endgame }
    */
-  async getAccuracyByPhase(userId, color = null) {
-    let query = `
-      SELECT 
-        AVG(ps.opening_accuracy) as avg_opening,
-        AVG(ps.middlegame_accuracy) as avg_middlegame,
-        AVG(ps.endgame_accuracy) as avg_endgame,
-        COUNT(CASE WHEN ps.opening_accuracy IS NOT NULL THEN 1 END) as opening_games,
-        COUNT(CASE WHEN ps.middlegame_accuracy IS NOT NULL THEN 1 END) as middlegame_games,
-        COUNT(CASE WHEN ps.endgame_accuracy IS NOT NULL THEN 1 END) as endgame_games
-      FROM games g
-      LEFT JOIN phase_stats ps ON g.id = ps.game_id
-      WHERE g.user_id = ?
-    `;
-    const params = [userId];
-
-    if (color) {
-      query += ' AND g.user_color = ?';
-      params.push(color);
-    }
-
-    const row = await this.database.get(query, params);
-
-    return {
-      opening: {
-        accuracy: Math.round((row?.avg_opening || 0) * 10) / 10,
-        gamesWithData: row?.opening_games || 0
-      },
-      middlegame: {
-        accuracy: Math.round((row?.avg_middlegame || 0) * 10) / 10,
-        gamesWithData: row?.middlegame_games || 0
-      },
-      endgame: {
-        accuracy: Math.round((row?.avg_endgame || 0) * 10) / 10,
-        gamesWithData: row?.endgame_games || 0
-      }
-    };
+  async getAccuracyByPhase(userId, only = {}) {
+    const row = await this.database.get(`
+      SELECT AVG(ps.opening_accuracy) AS opening, COUNT(ps.opening_accuracy) AS opening_games,
+        AVG(ps.middlegame_accuracy) AS middlegame, COUNT(ps.middlegame_accuracy) AS middlegame_games,
+        AVG(ps.endgame_accuracy) AS endgame, COUNT(ps.endgame_accuracy) AS endgame_games
+      FROM games g JOIN phase_stats ps ON ps.game_id = g.id
+      WHERE g.user_id = ?${await gameFilter(this.database, userId, only)}
+    `, [userId]);
+    return Object.fromEntries(['opening', 'middlegame', 'endgame'].map(phase => {
+      const gamesWithData = Number(row?.[`${phase}_games`] || 0);
+      return [phase, { accuracy: gamesWithData ? Math.round(row[phase] * 10) / 10 : null, gamesWithData }];
+    }));
   }
 
   /**
    * Get performance statistics for most frequently played openings
    * @param {string} userId - User ID
    * @param {number} limit - Number of openings to return
-   * @param {string|null} color - Optional filter by player color
+   * @param {Object} only - { timeClass, color }, each optional
    * @returns {Promise<Array>} Opening performance stats
    */
-  async getOpeningPerformance(userId, limit = 10, color = null) {
+  async getOpeningPerformance(userId, limit = 10, only = {}) {
     // First try opening_analysis table
     let query = `
       SELECT 
@@ -178,10 +149,7 @@ class InsightsService {
     `;
     const params = [userId];
 
-    if (color) {
-      query += ' AND g.user_color = ?';
-      params.push(color);
-    }
+    query += await gameFilter(this.database, userId, only);
 
     query += ` GROUP BY oa.eco_code, oa.opening_name ORDER BY games DESC LIMIT ?`;
     params.push(limit);
@@ -190,7 +158,7 @@ class InsightsService {
 
     // Fallback to PGN parsing if no opening_analysis data
     if (rows.length === 0) {
-      rows = await this._getOpeningPerformanceFromPGN(userId, limit, color);
+      rows = await this._getOpeningPerformanceFromPGN(userId, limit, only);
     }
 
     return rows.map(row => ({
@@ -211,9 +179,9 @@ class InsightsService {
    * @param {string} userId - User ID
    * @returns {Promise<Object>} Tactical opportunities stats by type
    */
-  async getTacticalOpportunities(userId) {
+  async getTacticalOpportunities(userId, only = {}) {
     const tacticalService = new TacticalOpportunityService(this.database);
-    return tacticalService.getTacticStats(userId);
+    return tacticalService.getTacticStats(userId, await gameFilter(this.database, userId, only));
   }
 
   /**
@@ -221,24 +189,20 @@ class InsightsService {
    * @param {string} userId - User ID
    * @returns {Promise<Object>} Free pieces stats by piece type
    */
-  async getFreePieces(userId) {
+  async getFreePieces(userId, only = {}) {
     const opponentBlunderService = new OpponentBlunderService(this.database);
-    return opponentBlunderService.getFreePieceStats(userId);
+    return opponentBlunderService.getFreePieceStats(userId, await gameFilter(this.database, userId, only));
   }
 
   // Private helpers
 
-  async _getOpeningPerformanceFromPGN(userId, limit, color) {
+  async _getOpeningPerformanceFromPGN(userId, limit, only) {
     const openingDetector = require('../models/opening-detector');
 
-    let query = `SELECT g.id, g.pgn_content, g.result, g.user_color FROM games g WHERE g.user_id = ? AND g.pgn_content IS NOT NULL`;
-    const params = [userId];
-    if (color) {
-      query += ' AND g.user_color = ?';
-      params.push(color);
-    }
-
-    const games = await this.database.all(query, params);
+    const games = await this.database.all(
+      `SELECT g.id, g.pgn_content, g.result, g.user_color FROM games g WHERE g.user_id = ? AND g.pgn_content IS NOT NULL${await gameFilter(this.database, userId, only)}`,
+      [userId]
+    );
     const openingMap = new Map();
 
     for (const game of games) {

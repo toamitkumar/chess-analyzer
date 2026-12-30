@@ -31,6 +31,16 @@ test('the weaker colour comes with its costliest positions first, and without re
   expect(phase.items.map(item => item.link).filter(link => colour.items.some(item => item.link === link))).toEqual([]);
 });
 
+test('a studied position makes room for the next one, and the topic stays when all are studied', () => {
+  const games = studied => [1, 2, 3, 4, 5].map(n => round(n, 'white', 'loss', [{ ...position(n, 100 * n), id: n, studied: studied(n) }, { ...position(n + 20, 50), id: n + 20, studied: studied(n + 20) }]));
+  const [some] = steps(games(n => n === 5));
+  expect(some.items.map(item => item.id)).toEqual([4, 3, 2, 1, 21, 22]);
+  expect(some.studied).toEqual([{ id: 5, date: '2026.06.05', round: 5, link: 'link-5-500', text: 'move 5: played a4, better was h4' }]);
+  const [all] = steps(games(() => true));
+  expect(all.items).toEqual([]);
+  expect(all.studied).toHaveLength(10);
+});
+
 test('won positions count from three games on', () => {
   const ahead = { winningUntil: { move: 30, atEnd: false, link: 'ahead' } };
   const slip = (n, outcome) => { const own = round(n, 'white', outcome); Object.assign(own.game, ahead); return own; };
@@ -51,6 +61,14 @@ test('points left against lower-rated opponents: losses first, wins never', () =
 
 describe('charts', () => {
   const month = (name, rating, games, blundersPerGame) => ({ month: name, rating, results: { rated: { games, score: 3, expected: 2.5 } }, moves: { games, blundersPerGame, accuracy: games ? 90 : null } });
+  test('month names never overlap, the first and last stay, and every value is in a tooltip', () => {
+    const [rating] = trendCharts(['2026.12', '2026.11', '2026.09', '2026.06', '2026.05'].map((name, i) => month(name, 1600 + i, 9, 1)));
+    const names = [...rating.svg.matchAll(/<text x="(\d+)"[^>]*font-size="13"[^>]*>([^<]+)</g)].map(([, x, name]) => ({ x: Number(x), name }));
+    expect(names.map(({ name }) => name)).toEqual(['May ’26', 'Sep ’26', 'Dec ’26']);
+    names.slice(1).forEach(({ x }, i) => expect(x - names[i].x).toBeGreaterThanOrEqual(52));
+    expect(rating.svg.match(/<title>/g)).toHaveLength(5);
+  });
+
   test('a chart needs two months; a month without PGNs is left out where moves are needed', () => {
     expect(trendCharts([month('2026.06', 1500, 6, 1)])).toEqual([]);
     const charts = trendCharts([month('2026.09', 1490, 6, 0.5), month('2026.07', 1480, 0, null), month('2026.06', 1500, 4, 1)]);

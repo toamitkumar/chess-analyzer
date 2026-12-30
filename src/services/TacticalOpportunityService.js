@@ -105,9 +105,10 @@ class TacticalOpportunityService {
   /**
    * Get tactical statistics for a user
    * @param {string} userId - User ID
+   * @param {string} filter - An extra condition on g, from gameFilter()
    * @returns {Promise<Object>} Tactical statistics
    */
-  async getTacticStats(userId) {
+  async getTacticStats(userId, filter = '') {
     const db = this.database.getDb();
 
     return new Promise((resolve, reject) => {
@@ -119,7 +120,7 @@ class TacticalOpportunityService {
           SUM(CASE WHEN was_found = 0 THEN 1 ELSE 0 END) as missed
         FROM tactical_opportunities t
         JOIN games g ON t.game_id = g.id
-        WHERE g.user_id = ?
+        WHERE g.user_id = ?${filter}
         GROUP BY tactic_type`,
         [userId],
         (err, rows) => {

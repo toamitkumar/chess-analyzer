@@ -94,9 +94,10 @@ class OpponentBlunderService {
   /**
    * Get free piece statistics for a user
    * @param {string} userId - User ID
+   * @param {string} filter - An extra condition on g, from gameFilter()
    * @returns {Promise<Object>} Free piece statistics
    */
-  async getFreePieceStats(userId) {
+  async getFreePieceStats(userId, filter = '') {
     const db = this.database.getDb();
 
     return new Promise((resolve, reject) => {
@@ -108,7 +109,7 @@ class OpponentBlunderService {
           SUM(CASE WHEN was_captured = 0 THEN 1 ELSE 0 END) as missed
         FROM opponent_blunders ob
         JOIN games g ON ob.game_id = g.id
-        WHERE g.user_id = ?
+        WHERE g.user_id = ?${filter}
         GROUP BY opponent_piece`,
         [userId],
         (err, rows) => {

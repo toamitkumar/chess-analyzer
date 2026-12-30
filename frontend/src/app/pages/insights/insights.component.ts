@@ -1,10 +1,13 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClientModule } from '@angular/common/http';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { LayoutComponent } from '../../components/layout/layout.component';
+import { TimeClassTabsComponent } from '../../components/time-class-tabs.component';
 import {
   ChessApiService,
+  ClassReport,
+  GameChoice,
   AccuracyByResultData,
   PhaseDistributionData,
   AccuracyByPhaseData,
@@ -12,8 +15,10 @@ import {
   TacticalOpportunitiesData,
   FreePiecesData
 } from '../../services/chess-api.service';
-import { forkJoin, of } from 'rxjs';
+import { firstValueFrom, forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
+import { titleOfClass } from '../tournaments/results-format';
+import { MonthByMonthComponent } from './month-by-month.component';
 
 interface BlunderDashboardData {
   overview: {
@@ -42,7 +47,7 @@ interface BlunderDashboardData {
 @Component({
   selector: 'app-insights',
   standalone: true,
-  imports: [CommonModule, HttpClientModule, RouterModule, LayoutComponent],
+  imports: [CommonModule, HttpClientModule, RouterModule, LayoutComponent, MonthByMonthComponent, TimeClassTabsComponent],
   template: `
     <app-layout>
       <div class="space-y-6 sm:space-y-8 pb-8">
@@ -51,7 +56,20 @@ interface BlunderDashboardData {
           <div>
             <h1 class="text-2xl sm:text-3xl lg:text-4xl font-bold text-gradient tracking-tight mb-2">Chess Insights</h1>
             <p class="text-sm sm:text-base text-muted-foreground">Deep analysis of your playing patterns and performance</p>
-            <p *ngIf="phaseDistribution" class="text-sm text-muted-foreground">Based on the {{ phaseDistribution.totalGames }} games with a PGN.</p>
+          </div>
+        </div>
+
+        <ng-container *ngIf="current as group">
+          <app-time-class-tabs class="block" [classes]="classes" [current]="group" [count]="tournamentCount" (chosen)="choose($event)"></app-time-class-tabs>
+          <app-month-by-month *ngIf="group.months.length" class="block" [group]="group"></app-month-by-month>
+        </ng-container>
+
+        <p *ngIf="current && !hasMoves" class="panel p-6">No {{ titleOf(current.timeClass) }} game has a PGN, so there is nothing to say about the moves.</p>
+
+        <div *ngIf="hasMoves" class="space-y-3">
+          <div>
+            <h2 class="panel-title">From the moves</h2>
+            <p *ngIf="phaseDistribution && !loading" class="text-sm text-muted-foreground">Based on {{ phaseDistribution.totalGames }} {{ phaseDistribution.totalGames === 1 ? 'game' : 'games' }} with a PGN.</p>
           </div>
 
           <!-- Color Filter -->
@@ -101,7 +119,7 @@ interface BlunderDashboardData {
         </div>
 
         <!-- Insights Grid -->
-        <div *ngIf="!loading && !error" class="grid gap-4 sm:gap-6 md:grid-cols-2 animate-slide-up">
+        <div *ngIf="!loading && !error && hasMoves" class="grid gap-4 sm:gap-6 md:grid-cols-2 animate-slide-up">
 
           <!-- Accuracy by Result Card -->
           <div *ngIf="accuracyByResult" class="group rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-xl sm:shadow-2xl hover:shadow-glow-success hover:border-success/50 transition-all duration-500 backdrop-blur-sm overflow-hidden">
@@ -166,7 +184,7 @@ interface BlunderDashboardData {
           </div>
 
           <!-- Accuracy by Phase Card -->
-          <div *ngIf="accuracyByPhase" class="group rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-xl sm:shadow-2xl hover:shadow-glow-accent hover:border-accent/50 transition-all duration-500 backdrop-blur-sm overflow-hidden">
+          <div *ngIf="accuracyByPhase as byPhase" class="group rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-xl sm:shadow-2xl hover:shadow-glow-accent hover:border-accent/50 transition-all duration-500 backdrop-blur-sm overflow-hidden">
             <div class="flex flex-col space-y-2 p-4 sm:p-6 bg-gradient-to-br from-accent/5 to-transparent">
               <div class="flex items-center gap-3">
                 <div class="p-2 rounded-lg bg-accent/10 group-hover:bg-accent/20 transition-colors duration-300">
@@ -182,41 +200,15 @@ interface BlunderDashboardData {
             </div>
             <div class="p-4 sm:p-6 pt-2">
               <div class="space-y-3 sm:space-y-4">
-                <!-- Opening -->
-                <div class="space-y-2">
+                <div *ngFor="let phase of phases" class="space-y-2">
                   <div class="flex items-center justify-between">
-                    <span class="font-medium text-sm sm:text-base text-foreground">Opening</span>
-                    <span class="text-base sm:text-lg font-bold text-chart-1">{{ accuracyByPhase.opening.gamesWithData ? (accuracyByPhase.opening.accuracy | number:'1.1-1') + '%' : '–' }}</span>
+                    <span class="font-medium text-sm sm:text-base text-foreground">{{ phase.name }}</span>
+                    <span class="text-base sm:text-lg font-bold" [ngClass]="phase.text">{{ byPhase[phase.key].accuracy === null ? '–' : (byPhase[phase.key].accuracy | number:'1.1-1') + '%' }}</span>
                   </div>
                   <div class="relative h-2 sm:h-3 w-full overflow-hidden rounded-full bg-muted/50">
-                    <div class="h-full bg-gradient-to-r from-chart-1 to-chart-1/80 rounded-full transition-all duration-1000"
-                      [style.width.%]="accuracyByPhase.opening.accuracy"></div>
+                    <div class="h-full rounded-full transition-all duration-1000" [ngClass]="phase.bar" [style.width.%]="byPhase[phase.key].accuracy ?? 0"></div>
                   </div>
-                  <p class="text-xs text-muted-foreground">{{ accuracyByPhase.opening.gamesWithData }} games</p>
-                </div>
-                <!-- Middlegame -->
-                <div class="space-y-2">
-                  <div class="flex items-center justify-between">
-                    <span class="font-medium text-sm sm:text-base text-foreground">Middlegame</span>
-                    <span class="text-base sm:text-lg font-bold text-chart-2">{{ accuracyByPhase.middlegame.gamesWithData ? (accuracyByPhase.middlegame.accuracy | number:'1.1-1') + '%' : '–' }}</span>
-                  </div>
-                  <div class="relative h-2 sm:h-3 w-full overflow-hidden rounded-full bg-muted/50">
-                    <div class="h-full bg-gradient-to-r from-chart-2 to-chart-2/80 rounded-full transition-all duration-1000"
-                      [style.width.%]="accuracyByPhase.middlegame.accuracy"></div>
-                  </div>
-                  <p class="text-xs text-muted-foreground">{{ accuracyByPhase.middlegame.gamesWithData }} games</p>
-                </div>
-                <!-- Endgame -->
-                <div class="space-y-2">
-                  <div class="flex items-center justify-between">
-                    <span class="font-medium text-sm sm:text-base text-foreground">Endgame</span>
-                    <span class="text-base sm:text-lg font-bold text-chart-3">{{ accuracyByPhase.endgame.gamesWithData ? (accuracyByPhase.endgame.accuracy | number:'1.1-1') + '%' : '–' }}</span>
-                  </div>
-                  <div class="relative h-2 sm:h-3 w-full overflow-hidden rounded-full bg-muted/50">
-                    <div class="h-full bg-gradient-to-r from-chart-3 to-chart-3/80 rounded-full transition-all duration-1000"
-                      [style.width.%]="accuracyByPhase.endgame.accuracy"></div>
-                  </div>
-                  <p class="text-xs text-muted-foreground">{{ accuracyByPhase.endgame.gamesWithData }} games</p>
+                  <p class="text-xs text-muted-foreground">{{ byPhase[phase.key].gamesWithData }} {{ byPhase[phase.key].gamesWithData === 1 ? 'game' : 'games' }}</p>
                 </div>
               </div>
             </div>
@@ -327,7 +319,7 @@ interface BlunderDashboardData {
                 </div>
 
                 <!-- Top Themes -->
-                <div class="space-y-2">
+                <div *ngIf="blunderData.byTheme.length" class="space-y-2">
                   <h4 class="text-xs sm:text-sm font-semibold text-muted-foreground uppercase tracking-wide">Top Themes</h4>
                   <div *ngFor="let theme of blunderData.byTheme.slice(0, 4)" class="flex items-center justify-between p-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors">
                     <div class="flex items-center gap-2">
@@ -567,7 +559,7 @@ interface BlunderDashboardData {
         </div>
 
         <!-- No Data State -->
-        <div *ngIf="!loading && !error && !accuracyByResult && !phaseDistribution && !accuracyByPhase && (!openingPerformance || openingPerformance.length === 0)"
+        <div *ngIf="!loading && !error && !current && !phaseDistribution?.totalGames"
              class="text-center py-12 sm:py-16 animate-fade-in">
           <div class="p-4 rounded-full bg-muted/30 w-16 h-16 sm:w-20 sm:h-20 mx-auto mb-4 flex items-center justify-center">
             <svg class="w-8 h-8 sm:w-10 sm:h-10 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -585,6 +577,11 @@ export class InsightsComponent implements OnInit {
   accuracyByResult: AccuracyByResultData | null = null;
   phaseDistribution: PhaseDistributionData | null = null;
   accuracyByPhase: AccuracyByPhaseData | null = null;
+  readonly phases = [
+    { key: 'opening', name: 'Opening', text: 'text-chart-1', bar: 'bg-gradient-to-r from-chart-1 to-chart-1/80' },
+    { key: 'middlegame', name: 'Middlegame', text: 'text-chart-2', bar: 'bg-gradient-to-r from-chart-2 to-chart-2/80' },
+    { key: 'endgame', name: 'Endgame', text: 'text-chart-3', bar: 'bg-gradient-to-r from-chart-3 to-chart-3/80' }
+  ] as const;
   openingPerformance: OpeningPerformanceData[] = [];
   blunderData: BlunderDashboardData | null = null;
   tacticalOpportunities: TacticalOpportunitiesData | null = null;
@@ -594,62 +591,76 @@ export class InsightsComponent implements OnInit {
   error: string | null = null;
   colorFilter: 'white' | 'black' | null = null;
 
-  constructor(private chessApi: ChessApiService) {}
+  classes: ClassReport[] = [];
+  readonly tournamentCount = (group: ClassReport) => group.tournaments.length;
+  readonly titleOf = titleOfClass;
+  private timeClass: string | null = null;
+  private lastLoad = 0;
 
-  ngOnInit() {
-    this.loadData();
+  constructor(private chessApi: ChessApiService, private route: ActivatedRoute, private router: Router) {}
+
+  /** The chosen time class, else the one with the most rounds. None if no game belongs to a tournament: then all games are shown. */
+  get current(): ClassReport | null {
+    return this.classes.find(group => (group.timeClass ?? 'unknown') === this.timeClass) ?? this.classes[0] ?? null;
+  }
+
+  get hasMoves() { return this.current ? this.current.moves.games > 0 : Boolean(this.phaseDistribution?.totalGames || this.colorFilter); }
+
+  async ngOnInit() {
+    this.timeClass = this.route.snapshot.queryParamMap.get('time');
+    try {
+      this.classes = (await firstValueFrom(this.chessApi.getTournamentReport())).classes;
+      await this.loadData();
+    } catch {
+      this.error = 'Reload the page to try again.';
+      this.loading = false;
+    }
+  }
+
+  choose(timeClass: string | null) {
+    this.timeClass = timeClass ?? 'unknown';
+    this.router.navigate([], { relativeTo: this.route, replaceUrl: true, queryParams: { time: this.timeClass } });
+    return this.loadData();
   }
 
   setColorFilter(color: 'white' | 'black' | null) {
     this.colorFilter = color;
-    this.loadData();
+    return this.loadData();
   }
 
-  loadData() {
-    this.loading = true;
+  async loadData() {
+    const load = ++this.lastLoad;
     this.error = null;
+    this.loading = !this.current || this.current.moves.games > 0;
+    if (!this.loading) return;
 
-    const color = this.colorFilter || undefined;
-
-    forkJoin({
-      accuracyByResult: this.chessApi.getAccuracyByResult(color),
-      phaseDistribution: this.chessApi.getPhaseDistribution(color),
-      accuracyByPhase: this.chessApi.getAccuracyByPhase(color),
-      openingPerformance: this.chessApi.getOpeningPerformance(10, color),
-      blunderDashboard: this.chessApi.getBlundersDashboard(),
-      tacticalOpportunities: this.chessApi.getTacticalOpportunities().pipe(catchError(() => of({ success: true, data: null }))),
-      freePieces: this.chessApi.getFreePieces().pipe(catchError(() => of({ success: true, data: null })))
-    }).subscribe({
-      next: (results) => {
-        if (results.accuracyByResult.success) {
-          this.accuracyByResult = results.accuracyByResult.data;
-        }
-        if (results.phaseDistribution.success) {
-          this.phaseDistribution = results.phaseDistribution.data;
-        }
-        if (results.accuracyByPhase.success) {
-          this.accuracyByPhase = results.accuracyByPhase.data;
-        }
-        if (results.openingPerformance.success) {
-          this.openingPerformance = results.openingPerformance.data;
-        }
-        if (results.blunderDashboard) {
-          this.blunderData = results.blunderDashboard as BlunderDashboardData;
-        }
-        if (results.tacticalOpportunities?.success && results.tacticalOpportunities.data) {
-          this.tacticalOpportunities = results.tacticalOpportunities.data;
-        }
-        if (results.freePieces?.success && results.freePieces.data) {
-          this.freePieces = results.freePieces.data;
-        }
-        this.loading = false;
-      },
-      error: (err) => {
-        console.error('Error loading insights:', err);
-        this.error = err.message || 'Failed to load insights data';
-        this.loading = false;
-      }
-    });
+    const only: GameChoice = {
+      ...(this.current && { timeClass: this.current.timeClass ?? 'unknown' }),
+      ...(this.colorFilter && { color: this.colorFilter })
+    };
+    try {
+      const results = await firstValueFrom(forkJoin({
+        accuracyByResult: this.chessApi.getAccuracyByResult(only),
+        phaseDistribution: this.chessApi.getPhaseDistribution(only),
+        accuracyByPhase: this.chessApi.getAccuracyByPhase(only),
+        openingPerformance: this.chessApi.getOpeningPerformance(10, only),
+        blunderDashboard: this.chessApi.getBlundersDashboard(only),
+        tacticalOpportunities: this.chessApi.getTacticalOpportunities(only).pipe(catchError(() => of({ success: false, data: null }))),
+        freePieces: this.chessApi.getFreePieces(only).pipe(catchError(() => of({ success: false, data: null })))
+      }));
+      // A slower answer to an earlier choice
+      if (load !== this.lastLoad) return;
+      this.accuracyByResult = results.accuracyByResult.data;
+      this.phaseDistribution = results.phaseDistribution.data;
+      this.accuracyByPhase = results.accuracyByPhase.data;
+      this.openingPerformance = results.openingPerformance.data;
+      this.blunderData = results.blunderDashboard as BlunderDashboardData;
+      this.tacticalOpportunities = results.tacticalOpportunities.data;
+      this.freePieces = results.freePieces.data;
+    } catch {
+      if (load === this.lastLoad) this.error = 'Reload the page to try again.';
+    }
+    if (load === this.lastLoad) this.loading = false;
   }
 
   formatTheme(theme: string): string {

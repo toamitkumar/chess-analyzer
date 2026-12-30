@@ -277,13 +277,14 @@ class BlunderService {
   /**
    * Blunders per game in his last two months with games. Totals would call a month
    * with fewer games an improvement.
+   * @param {string} filter - An extra condition on g, from gameFilter()
    */
-  async getMonthlyTrend(userId) {
+  async getMonthlyTrend(userId, filter = '') {
     const rows = await this.database.all(`
       SELECT SUBSTR(g.date, 1, 7) AS month, COUNT(DISTINCT g.id) AS games, COUNT(bd.id) AS blunders
       FROM games g
       LEFT JOIN blunder_details bd ON bd.game_id = g.id AND bd.player_color = g.user_color AND bd.is_blunder = TRUE
-      WHERE g.user_id = ? AND g.date LIKE '____.__.%' AND SUBSTR(g.date, 6, 1) IN ('0', '1') AND EXISTS (SELECT 1 FROM analysis a WHERE a.game_id = g.id)
+      WHERE g.user_id = ? AND g.date LIKE '____.__.%' AND SUBSTR(g.date, 6, 1) IN ('0', '1') AND EXISTS (SELECT 1 FROM analysis a WHERE a.game_id = g.id)${filter}
       GROUP BY SUBSTR(g.date, 1, 7) ORDER BY month DESC LIMIT 2
     `, [userId]);
     const [last, previous] = rows.map(row => ({ month: row.month, perGame: Math.round((Number(row.blunders) / Number(row.games)) * 10) / 10 }));

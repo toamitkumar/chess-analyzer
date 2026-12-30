@@ -112,7 +112,7 @@ class TournamentImportService {
    */
   async loadEvent(event, files, userId) {
     const { name: playerName } = await this.playerOf(userId);
-    const { name, timeControl, timeClass, rows } = readEvent(event, files, playerName);
+    const { name, timeControl, timeClass, rows, warnings } = readEvent(event, files, playerName);
     const stored = (await this.database.all(`
       SELECT g.id, g.round, g.tournament_id, g.white_player, g.black_player, g.pgn_content, t.name AS tournament
       FROM games g JOIN tournaments t ON t.id = g.tournament_id WHERE g.user_id = ?
@@ -122,13 +122,13 @@ class TournamentImportService {
 
     const read = [];
     const checked = rows.map(item => {
-      const result = checkRow(item, read);
+      const result = checkRow(item, read, timeClass);
       const key = keyOf(result.moves);
       const same = stored.filter(game => key && game.key === key);
       const here = same.find(game => game.tournament_id === row?.id);
       const elsewhere = !here && same.find(game => nameMatch(result.opponent, `${game.white_player} ${game.black_player}`) > 0);
       if (elsewhere) result.errors.push(`This game is already in "${elsewhere.tournament}"`);
-      return { ...result, round: result.round || Number(here?.round) || null, storedId: here?.id || null };
+      return { ...result, elsewhere: Boolean(elsewhere), round: result.round || Number(here?.round) || null, storedId: here?.id || null };
     });
     const inBatch = new Set(checked.map(item => item.storedId));
     const others = own.filter(game => !inBatch.has(game.id) && game.round);
@@ -147,10 +147,12 @@ class TournamentImportService {
     if (row?.chess_results_id) errors.push(`"${name}" was imported with its chess-results link. Add these games there`);
     if (!name) errors.push('Write the name of the event');
     if (!timeClass) errors.push('Write the time control, for example 90+30');
+    const storedClass = timeClassOf(row?.event_type);
+    if (storedClass && timeClass && storedClass !== timeClass) warnings.push(`"${name}" is stored as ${storedClass}. The import changes it to ${timeClass}`);
     const dates = checked.map(item => item.date).filter(Boolean).sort();
     const summary = {
       id: null, name, timeControl, timeClass, location: null, startDate: dates[0] || null, endDate: dates[dates.length - 1] || null,
-      notice: null, player: { name: playerName, rating: null }, tournamentId: row?.id || null, errors, unplaced: []
+      notice: null, player: { name: playerName, rating: null }, tournamentId: row?.id || null, errors, warnings, unplaced: []
     };
     return {
       ...summary,

@@ -89,9 +89,11 @@ function numberRounds(rows, taken) {
   }
 }
 
+const valuesOf = (rows, tag) => [...new Set(rows.map(row => known(tagsOf(row.text)[tag])).filter(Boolean))];
+
 /** The value of a tag when all games that have it agree. */
 function common(rows, tag) {
-  const values = [...new Set(rows.map(row => known(tagsOf(row.text)[tag])).filter(Boolean))];
+  const values = valuesOf(rows, tag);
   return values.length === 1 ? values[0] : null;
 }
 
@@ -104,7 +106,7 @@ function outcomeOf(result, color) {
 }
 
 /** One row as the screen and the import need it. read holds the games checked before this one. */
-function checkRow(row, read) {
+function checkRow(row, read, timeClass) {
   const checked = checkRoundPgn(row.text, {}, read);
   const errors = [...checked.errors];
   const warnings = [...checked.warnings];
@@ -114,6 +116,8 @@ function checkRow(row, read) {
   if (!row.date) errors.push('The date is missing');
   if (!row.result) errors.push('The result is missing');
   if (row.result && checked.final && checked.final !== row.result) warnings.push(`The moves end the game ${checked.final}, but the result says ${row.result}`);
+  const written = checked.tags.TimeControl;
+  if (timeClass && timeClassOf(written) && timeClassOf(written) !== timeClass) warnings.push(`The PGN says ${written} (${timeClassOf(written)}), but the event is ${timeClass}`);
   return {
     ...row, errors, warnings, moves: checked.moves, movesCount: checked.movesCount, played: true,
     outcome: outcomeOf(row.result, row.color), askColor: !row.color
@@ -127,7 +131,9 @@ function checkRow(row, read) {
 function readEvent(event, files, player) {
   const rows = [...(event.games || []).map(row => rowFromScreen(row || {}, player)), ...rowsFromFiles(files, player)];
   const timeControl = String(event.timeControl ?? common(rows, 'TimeControl') ?? '').trim();
-  return { name: String(event.name ?? common(rows, 'Event') ?? '').trim(), timeControl, timeClass: timeClassOf(timeControl), rows };
+  const events = valuesOf(rows, 'Event');
+  const warnings = events.length > 1 ? [`The files name ${events.length} events: ${events.map(name => `"${name}"`).join(', ')}. Import one event at a time`] : [];
+  return { warnings, name: String(event.name ?? common(rows, 'Event') ?? '').trim(), timeControl, timeClass: timeClassOf(timeControl), rows };
 }
 
 module.exports = { readEvent, numberRounds, checkRow };

@@ -151,9 +151,24 @@ describe('an event without a chess-results link', () => {
     expect(calls).toBe(3);
   });
 
+  test('files of two events in one table are named, also when the time control does not fit', async () => {
+    const other = { name: '7.pgn', text: pgn(ME, 'Rival Seven', '1-0', MOVES.short).replace('Sample Club Open', 'Rapid Cup').replace('90+30', '15+10') };
+    expect((await check()).warnings).toEqual([]);
+    const report = await check([...FILES, other], { name: 'Sample Club Open', timeControl: '90+30' });
+    expect(report.warnings).toEqual(['The files name 2 events: "Sample Club Open", "Rapid Cup". Import one event at a time']);
+    expect(report.rounds.map(r => r.warnings.filter(w => /15\+10/.test(w)).length)).toEqual([0, 0, 1]);
+  });
+
+  test('changing the time control of a stored event is said before the import', async () => {
+    await add();
+    const { warnings } = await check([FILES[0]], { timeControl: '15+10' });
+    expect(warnings).toEqual(['"Sample Club Open" is stored as classical. The import changes it to rapid']);
+  });
+
   test('a game of another tournament is not counted twice', async () => {
     await add();
     const { rounds } = await check(FILES, { name: 'Other Name' });
+    expect(rounds.every(r => r.elsewhere)).toBe(true);
     expect(rounds.map(r => r.errors)).toEqual([[expect.stringMatching(/already in "Sample Club Open"/)], [expect.stringMatching(/already in/)]]);
   });
 

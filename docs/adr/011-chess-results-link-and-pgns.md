@@ -35,6 +35,7 @@ Some events are not on chess-results. For these events only, the facts come from
 - The app does not accept games that were played online. They would change the tournament figures.
 - Such an event has no `chess_results`. Its games are its rounds, so a bye or a missing PGN is not counted. The screens show the label "From PGNs".
 - A game that is already in another tournament is not imported again.
+- One table holds one event. The screen shows a warning when the files name different events, or when a time control does not agree. New files start a new table when no game in the table is left to import.
 - When the link is available later, the import moves the games to the rounds on chess-results and keeps their analysis. From then on, the facts of chess-results count. The import finds the event by its name, by the button on the tournament page, or by its opponents and dates. The screen shows this before the import.
 
 ## Consequences

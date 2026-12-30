@@ -162,10 +162,13 @@ export interface EventRow extends Pick<ImportRound, 'text' | 'round' | 'date' | 
   opponent: string | null;
   ownRating: number | null;
   result: '1-0' | '0-1' | '1/2-1/2' | null;
+  /** Already stored in another tournament */
+  elsewhere: boolean;
 }
 
 export interface EventCheck extends Pick<ImportCheck, 'name' | 'timeControl' | 'timeClass' | 'ready'> {
   errors: string[];
+  warnings: string[];
   rounds: EventRow[];
 }
 

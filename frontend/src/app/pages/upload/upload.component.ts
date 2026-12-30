@@ -35,7 +35,7 @@ import { TournamentImportComponent } from './tournament-import.component';
 export class UploadComponent {
   readonly ways = [{ withLink: true, title: 'chess-results link' }, { withLink: false, title: 'No link' }];
   /** "Add games" on an event without a link comes here with its name. */
-  readonly eventName = this.route.snapshot.queryParamMap.get('name');
+  readonly eventName = this.route.snapshot.queryParamMap.get('name') || null;
   withLink = !this.eventName;
 
   constructor(private route: ActivatedRoute) {}

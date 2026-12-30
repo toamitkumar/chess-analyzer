@@ -28,7 +28,10 @@ const TYPING_MS = 500;
     <p *ngIf="error" role="alert" class="alert-error">{{ error }}</p>
 
     <section *ngIf="rows.length" class="panel">
-      <div class="panel-head"><h2 class="panel-title">Check the event</h2></div>
+      <div class="panel-head flex flex-wrap items-center justify-between gap-3">
+        <h2 class="panel-title">Check the event</h2>
+        <button type="button" (click)="startAgain()" [disabled]="busy" class="button-secondary">Start again</button>
+      </div>
       <div class="p-4 sm:p-6 space-y-5">
         <div class="grid gap-4 sm:grid-cols-[2fr_1fr]">
           <label class="space-y-1"><span class="font-semibold">Name of the event</span>
@@ -36,8 +39,9 @@ const TYPING_MS = 500;
           <label class="space-y-1"><span class="font-semibold">Time control<span *ngIf="report?.timeClass" class="font-normal text-muted-foreground"> ({{ report?.timeClass }})</span></span>
             <input [(ngModel)]="timeControl" (ngModelChange)="changed()" [disabled]="locked" placeholder="90+30" autocomplete="off" class="field w-full" /></label>
         </div>
-        <ul *ngIf="report?.errors?.length" role="alert" class="rounded-md border border-warning/50 bg-warning/10 p-3 text-sm space-y-1">
+        <ul *ngIf="report?.errors?.length || report?.warnings?.length" role="alert" class="rounded-md border border-warning/50 bg-warning/10 p-3 text-sm space-y-1">
           <li *ngFor="let problem of report!.errors">{{ problem }}.</li>
+          <li *ngFor="let warning of report!.warnings" class="font-semibold">{{ warning }}.</li>
         </ul>
 
         <ul class="divide-y divide-border">
@@ -119,12 +123,19 @@ export class PgnEventComponent implements OnDestroy {
   dashed(date: string | null) { return (date ?? '').replace(/\./g, '-'); }
 
   add(files: PgnFile[]) {
-    if (this.job?.status === 'done') {
-      this.rows = [];
-      this.name = this.timeControl = null;
-    }
+    // Nothing here is left to import, so new files are another event and must not take over its name
+    if (this.job?.status === 'done' || (this.rows.length && this.rows.every(row => row.unchanged || row.elsewhere))) this.startAgain();
     clearTimeout(this.typing);
     return this.check(files);
+  }
+
+  startAgain() {
+    clearTimeout(this.typing);
+    this.request++;
+    this.rows = [];
+    this.name = this.timeControl = this.report = this.job = null;
+    this.checking = this.adding = false;
+    this.error = '';
   }
 
   async addPasted() {

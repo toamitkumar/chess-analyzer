@@ -57,7 +57,9 @@ class TournamentImportService {
     const tournament = await this.chessResults.load(link, await this.playerOf(userId));
     const chosenBefore = await this.chosenColors(userId, tournament.id);
     const { placed, unplaced } = assignGames(text, tournament.rounds, tournament.player.name);
-    const texts = { ...await this.movesToTurn(userId, tournament.id, colors), ...games, ...placed };
+    const earlier = assignGames(await this.gamesWithoutRound(userId, tournament), tournament.rounds, tournament.player.name);
+    unplaced.push(...earlier.unplaced);
+    const texts = { ...earlier.placed, ...await this.movesToTurn(userId, tournament.id, colors), ...games, ...placed };
     const read = [];
 
     const rounds = tournament.rounds.map(round => {
@@ -90,6 +92,15 @@ class TournamentImportService {
       };
     });
     return { ...tournament, rounds: rounds.map(round => (round.ready ? this.complete(round, tournament) : round)), unplaced };
+  }
+
+  /** Games of this tournament from the old upload: they have no round yet, so the report cannot find them. */
+  async gamesWithoutRound(userId, { id, name }) {
+    const stored = await this.database.all(`
+      SELECT g.pgn_content FROM games g JOIN tournaments t ON t.id = g.tournament_id
+      WHERE t.user_id = ? AND g.round IS NULL AND (t.chess_results_id = ? OR (t.chess_results_id IS NULL AND t.name = ?))
+    `, [userId, id, name]);
+    return stored.map(game => game.pgn_content || '').join('\n\n');
   }
 
   /** Moves already stored for the other colour: a changed colour needs a new count, not a new PGN. */

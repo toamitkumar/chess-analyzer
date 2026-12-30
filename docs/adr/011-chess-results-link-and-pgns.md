@@ -20,6 +20,7 @@ After the tournament, paste the player's chess-results.com link and add the PGNs
 - If the PGN and chess-results disagree on the colour, the user must choose. Every round has a White/Black choice, filled in when the colour is known; the user's choice always wins and is remembered. If the moves are already stored, changing the colour analyses them again without pasting the PGN. Nothing is guessed, because the colour decides whose mistakes are counted.
 - A game is identified by tournament and round. Importing again updates it; new moves or another colour mean a new analysis.
 - `moves_hash` is written last. A game without it was interrupted and is redone.
+- Games of this tournament from the old upload have no round. The import finds the round by the opponent and keeps the stored game and its analysis; a game that fits no round is named on the screen. This needs the stored tournament to have the same name as on chess-results.
 - `tournaments.chess_results` keeps every round as shown there, also rounds without a PGN. A tournament can be imported with the link alone.
 - `services/results.js` adds up results from every round. Accuracy, blunders and openings use only the rounds with a PGN, and the screens say how many that are.
 

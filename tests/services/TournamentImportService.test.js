@@ -168,6 +168,20 @@ describe('TournamentImportService', () => {
     expect(analysis.calls).toBe(0);
   });
 
+  test.each([[false], [true]])('old uploads keep their move figures after a link-only import (already broken: %s)', async broken => {
+    const { buildReport } = require('../../src/services/report');
+    const t = await db.insertTournament({ name: 'Sample State Open 2026', eventType: 'classical', location: 'Pune', startDate: '2026.06.05', endDate: null, userId });
+    const g = await db.insertGame({ pgnFilePath: 'x', whitePlayer: 'One, Rival', blackPlayer: 'SamplePlayer1213', result: '1-0', userId }, g1);
+    await db.run("UPDATE games SET tournament_id = ?, user_color = 'black', date = '2026.06.05' WHERE id = ?", [t.id, g.id]);
+    for (let i = 1; i <= 7; i++) await db.run('INSERT INTO analysis (game_id, move_number, move, evaluation, centipawn_loss, is_blunder) VALUES (?,?,?,0,10,FALSE)', [g.id, i, 'x']);
+    const figures = async () => (await buildReport(db, userId)).classes[0].moves.games;
+    if (broken) await service.saveTournament(await service.chessResults.load(LINK, await service.playerOf(userId)), userId);
+    expect(await figures()).toBe(broken ? 0 : 1);
+    await run({ text: '' });
+    const all = await games();
+    expect({ after: await figures(), rows: all.length, id: all[0].id, round: all[0].round, engine: analysis.calls }).toEqual({ after: 1, rows: 1, id: g.id, round: '1', engine: 0 });
+  });
+
   test('the link alone is enough, and every round counts', async () => {
     expect(await run({ text: '' })).toEqual([]);
     const [entry] = await loadResults(db, userId);

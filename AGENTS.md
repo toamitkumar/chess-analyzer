@@ -10,7 +10,7 @@ ChessPulse builds a player's profile from over-the-board tournaments. After a to
 
 These come from the ADRs in `docs/adr`. Read the ones that touch your change first.
 
-1. A tournament comes in one way: the chess-results link plus optional PGNs. A PGN supplies only the moves (ADR 011).
+1. A tournament comes in through its chess-results link plus optional PGNs, and a PGN supplies only the moves. Only an event that has no link takes its facts from the PGN tags, and the user checks them first (ADR 011).
 2. Results count every round. Figures from moves (accuracy, blunders, openings, phases) say how many games they rest on (ADR 013).
 3. Classical, rapid and blitz are never added together (ADR 013).
 4. Statements about the player are fixed rules with their numbers in the sentence, and need at least 5 games (ADR 013).
@@ -27,6 +27,7 @@ These come from the ADRs in `docs/adr`. Read the ones that touch your change fir
 |---|---|
 | `src/services/ChessResults.js` | Reads the pages of chess-results.com |
 | `src/services/RoundPgnCheck.js`, `PgnText.js` | Check pasted PGNs against their round |
+| `src/services/PgnEvent.js` | Reads the facts of an event without a link from its PGNs |
 | `src/services/TournamentImportService.js` | The import: check, store, analyse |
 | `src/models/analyzer.js`, `tactical-detector.js` | Stockfish evaluation and what counts as a blunder |
 | `src/services/results.js` | Results from every round |

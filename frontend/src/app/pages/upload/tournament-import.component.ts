@@ -4,15 +4,16 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { expectsMoves, formatDates } from '../tournaments/results-format';
-import { ChessApiService, Color, ImportCheck, ImportJob, ImportRound } from '../../services/chess-api.service';
+import { ChessApiService, Color, ImportCheck, ImportJob, ImportRound, PgnFile } from '../../services/chess-api.service';
+import { FileDropComponent } from './file-drop.component';
+import { ImportProgressComponent, messageOf } from './import-progress.component';
 
-const POLL_MS = 2000;
 const TYPING_MS = 500;
 
 @Component({
   selector: 'app-tournament-import',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, FileDropComponent, ImportProgressComponent],
   template: `
     <form (ngSubmit)="load()" class="panel p-4 sm:p-6 space-y-3">
       <label for="tournamentLink" class="font-semibold">chess-results link of the player</label>
@@ -50,17 +51,12 @@ const TYPING_MS = 500;
           {{ playerName(t) }}<ng-container *ngIf="t.player.rating"> ({{ t.player.rating }})</ng-container><ng-container *ngIf="t.player.points !== null">, {{ t.player.points }} points from {{ t.rounds.length }} rounds</ng-container><ng-container *ngIf="t.startDate">, {{ dates(t.startDate, t.endDate) }}</ng-container><ng-container *ngIf="t.timeControl">, {{ t.timeControl }}<ng-container *ngIf="t.timeClass"> {{ t.timeClass }}</ng-container></ng-container>
         </p>
         <p *ngIf="!t.timeControl" class="text-sm text-muted-foreground">chess-results shows no time control, so the one in each PGN is used.</p>
+        <p *ngIf="t.earlierEvent as event" role="status" class="rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">You already have "{{ event.name }}" from PGNs. The import gives it this link, and its games go to the rounds below. They are not counted twice.</p>
         <p *ngIf="t.notice" role="status" class="rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">{{ t.notice }}</p>
       </div>
 
       <div class="p-4 sm:p-6 space-y-4">
-        <label (dragover)="dragOver($event)" (dragleave)="dragging = false" (drop)="drop($event)"
-          class="flex flex-col items-center gap-1 rounded-xl border-2 border-dashed p-5 text-center transition-colors focus-within:ring-2 focus-within:ring-ring"
-          [ngClass]="[dragging ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50', busy ? 'opacity-50' : 'cursor-pointer']">
-          <span class="font-semibold">Drop PGN files here, or click to choose</span>
-          <span class="text-sm text-muted-foreground">Each game goes to the round of its opponent. Rounds without a PGN still count in the results.</span>
-          <input type="file" accept=".pgn,.txt" multiple class="sr-only" [disabled]="busy" (change)="addFiles($event)" />
-        </label>
+        <app-file-drop hint="Each game goes to the round of its opponent. Rounds without a PGN still count in the results." [disabled]="busy" (added)="addFiles($event)"></app-file-drop>
         <p *ngIf="t.unplaced.length" role="alert" class="rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">No round found for: {{ t.unplaced.join('; ') }}. Paste {{ t.unplaced.length === 1 ? 'it' : 'them' }} next to the right round.</p>
 
         <ul class="divide-y divide-border">
@@ -98,13 +94,7 @@ const TYPING_MS = 500;
           </li>
         </ul>
 
-        <div *ngIf="job as j" aria-live="polite" class="space-y-2">
-          <div *ngIf="j.status === 'running'" class="h-3 rounded-full bg-muted overflow-hidden">
-            <div class="h-full rounded-full bg-success transition-all" [style.width.%]="j.total ? 100 * j.done / j.total : 0"></div>
-          </div>
-          <p class="text-sm font-semibold">{{ summaryOf(j) }}</p>
-          <a *ngIf="j.status === 'done'" routerLink="/tournaments" class="button-primary">Open tournaments</a>
-        </div>
+        <app-import-progress [(job)]="job" (ended)="ended($event)"></app-import-progress>
 
         <ng-container *ngIf="job?.status !== 'done'">
           <div *ngIf="nothingNew(t) && !syncing; else importButton" class="flex flex-wrap items-center gap-3">
@@ -130,7 +120,6 @@ export class TournamentImportComponent implements OnInit, OnDestroy {
   readonly dates = formatDates;
   link = '';
   open: Record<number, boolean> = {};
-  dragging = false;
   games: Record<number, string> = {};
   colors: Record<number, Color> = {};
   tournament: ImportCheck | null = null;
@@ -141,15 +130,16 @@ export class TournamentImportComponent implements OnInit, OnDestroy {
   error = '';
   private request = 0;
   private typing?: ReturnType<typeof setTimeout>;
-  private timer?: ReturnType<typeof setTimeout>;
-  private destroyed = false;
+  /** An event without a link that this link will belong to */
+  private eventId: number | null = null;
 
   constructor(private chessApi: ChessApiService, private route: ActivatedRoute) {}
 
   get busy() { return this.loading || this.checking || this.syncing; }
 
-  /** "Add PGNs" on a tournament comes here with its number. */
+  /** "Add PGNs" on a tournament comes here with its number, "Add the link" with the event. */
   ngOnInit() {
+    this.eventId = Number(this.route.snapshot.queryParamMap.get('event')) || null;
     const id = this.route.snapshot.queryParamMap.get('tournament');
     if (id && /^\d+$/.test(id)) {
       this.link = `https://chess-results.com/tnr${id}.aspx`;
@@ -158,9 +148,7 @@ export class TournamentImportComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
-    this.destroyed = true;
     clearTimeout(this.typing);
-    clearTimeout(this.timer);
   }
 
   /** Games of one tournament must not stay on screen next to another link. */
@@ -184,28 +172,7 @@ export class TournamentImportComponent implements OnInit, OnDestroy {
     this.loading = false;
   }
 
-  async addFiles(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const files = Array.from(input.files ?? []);
-    input.value = '';
-    await this.read(files);
-  }
-
-  dragOver(event: DragEvent) {
-    event.preventDefault();
-    this.dragging = !this.busy;
-  }
-
-  async drop(event: DragEvent) {
-    event.preventDefault(); // or the browser would leave the page to show the file
-    this.dragging = false;
-    if (!this.busy) await this.read(Array.from(event.dataTransfer?.files ?? []));
-  }
-
-  private async read(files: File[]) {
-    const texts = await Promise.all(files.map(file => file.text()));
-    if (texts.length) await this.check(texts.join('\n\n'));
-  }
+  addFiles(files: PgnFile[]) { return this.check(files.map(file => file.text).join('\n\n')); }
 
   paste(round: number, text: string) {
     this.games[round] = text;
@@ -225,12 +192,12 @@ export class TournamentImportComponent implements OnInit, OnDestroy {
     this.error = '';
     this.job = null;
     try {
-      const result = await firstValueFrom(this.chessApi.checkImport({ link: this.link.trim(), games: this.games, colors: this.colors, text }));
+      const result = await firstValueFrom(this.chessApi.checkImport({ link: this.link.trim(), games: this.games, colors: this.colors, text, eventId: this.eventId }));
       if (request !== this.request) return;
       this.tournament = result;
       for (const round of result.rounds) if (round.text) this.games[round.round] = round.text;
     } catch (error) {
-      if (request === this.request) this.error = this.messageOf(error);
+      if (request === this.request) this.error = messageOf(error);
     } finally {
       if (request === this.request) this.checking = false;
     }
@@ -240,29 +207,16 @@ export class TournamentImportComponent implements OnInit, OnDestroy {
     this.syncing = true;
     this.error = '';
     try {
-      this.job = await firstValueFrom(this.chessApi.startImport({ link: this.link.trim(), games: this.games, colors: this.colors }));
-      this.pollLater();
+      this.job = await firstValueFrom(this.chessApi.startImport({ link: this.link.trim(), games: this.games, colors: this.colors, eventId: this.eventId }));
     } catch (error) {
-      this.syncing = false;
-      this.error = this.messageOf(error);
+      this.ended(messageOf(error));
     }
   }
 
-  private pollLater(failures = 0) {
-    if (this.destroyed) return;
-    this.timer = setTimeout(async () => {
-      try {
-        this.job = await firstValueFrom(this.chessApi.getImport(this.job!.id));
-        if (this.job.status === 'running') return this.pollLater();
-        if (this.job.status === 'failed') this.error = this.job.error || 'The import stopped.';
-        this.syncing = false;
-      } catch (error: any) {
-        // A dropped mobile connection should not look like a failed import.
-        if (error?.status !== 404 && failures < 5) return this.pollLater(failures + 1);
-        this.syncing = false;
-        this.error = this.messageOf(error);
-      }
-    }, POLL_MS);
+  ended(problem: string) {
+    if (!problem) this.eventId = null; // the event has its link now
+    this.syncing = false;
+    this.error = problem;
   }
 
   colorOf(round: ImportRound): Color | '' { return this.colors[round.round] ?? (round.askColor ? '' : round.color ?? ''); }
@@ -302,17 +256,5 @@ export class TournamentImportComponent implements OnInit, OnDestroy {
     if (this.needsColor(round)) return 'Choose the colour';
     if (round.unchanged || (round.gameId && !round.text)) return 'Already imported';
     return round.ready ? (round.gameId ? 'Will be updated' : 'Ready') : expectsMoves(this.tournament?.timeClass) ? 'No PGN yet' : 'Result only';
-  }
-
-  summaryOf(job: ImportJob): string {
-    if (job.status === 'running') return `${job.done} of ${job.total} games done. The import continues if you leave this page.`;
-    const count = (action: string) => job.games.filter(g => g.action === action).length;
-    const games = ['imported', 'updated', 'unchanged', 'failed'].filter(count).map(action => `${count(action)} ${action}`);
-    return `Results saved.${games.length ? ` Games: ${games.join(', ')}.` : ''}`;
-  }
-
-  private messageOf(error: any): string {
-    if (typeof error?.error?.error === 'string') return error.error.error;
-    return error?.status === 0 ? 'No connection to the server. Try again.' : 'Something went wrong. Try again.';
   }
 }

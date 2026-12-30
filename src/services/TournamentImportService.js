@@ -1,6 +1,6 @@
 /**
  * Imports one tournament: the chess-results link gives everything except the moves,
- * the pasted PGNs give the moves.
+ * the pasted PGNs give the moves. An event without a link takes its facts from the PGN tags (PgnEvent.js).
  *
  * check() reads and reports, and stores nothing.
  * startSync() stores the results of all rounds, and the games of the rounds with a good PGN. It runs in the background
@@ -12,7 +12,8 @@ const { Chess } = require('chess.js');
 const { getDatabase } = require('../models/database');
 const { ChessResults, ImportError } = require('./ChessResults');
 const { checkRoundPgn, assignGames } = require('./RoundPgnCheck');
-const { mainLine, timeClassOf } = require('./PgnText');
+const { readEvent, numberRounds, checkRow } = require('./PgnEvent');
+const { mainLine, nameMatch, timeClassOf } = require('./PgnText');
 const { gameLinks } = require('./report');
 const GameAnalysisService = require('./GameAnalysisService');
 const GameStorageService = require('./GameStorageService');
@@ -28,6 +29,13 @@ function resultFor(color, outcome) {
   if (outcome === 'draw') return '1/2-1/2';
   return (outcome === 'win') === (color === 'white') ? '1-0' : '0-1';
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LINK_DAYS = 3; // dates typed on a phone can be a few days off
+const dayNumber = date => (date ? Date.parse(String(date).replace(/\./g, '-')) / DAY_MS : NaN);
+const movesOf = pgn => mainLine(String(pgn || '').replace(/^\[.*\]\s*$/gm, ''));
+/** The same moves, however the checks are written */
+const keyOf = moves => moves.join(' ').replace(/[+#]/g, '');
 
 class TournamentImportService {
   constructor({ database = null, chessResults = null, analysisService = null, storageService = null } = {}) {
@@ -51,13 +59,16 @@ class TournamentImportService {
   /**
    * @param games  { [round]: text } as pasted
    * @param text   any number of games in one text; each goes to the round of its opponent
+   * @param event  an event without a link, see loadEvent; eventId: such an event that now has a link
    * @param colors { [round]: 'white' | 'black' } where the user settled a difference
    */
-  async load({ link, games = {}, text = '', colors = {}, userId }) {
+  async load({ link, games = {}, text = '', colors = {}, event = null, files = [], eventId = null, userId }) {
+    if (event) return this.loadEvent(event, files, userId);
     const tournament = await this.chessResults.load(link, await this.playerOf(userId));
+    const earlierEvent = await this.eventFor(userId, tournament, eventId);
     const chosenBefore = await this.chosenColors(userId, tournament.id);
     const { placed, unplaced } = assignGames(text, tournament.rounds, tournament.player.name);
-    const earlier = assignGames(await this.gamesWithoutRound(userId, tournament), tournament.rounds, tournament.player.name);
+    const earlier = assignGames(await this.gamesWithoutRound(userId, tournament, earlierEvent), tournament.rounds, tournament.player.name);
     unplaced.push(...earlier.unplaced);
     const texts = { ...earlier.placed, ...await this.movesToTurn(userId, tournament.id, colors), ...games, ...placed };
     const read = [];
@@ -91,15 +102,103 @@ class TournamentImportService {
         timeControl: tournament.timeControl || checked.tags.TimeControl || null
       };
     });
-    return { ...tournament, rounds: rounds.map(round => (round.ready ? this.complete(round, tournament) : round)), unplaced };
+    return { ...tournament, earlierEvent, rounds: rounds.map(round => (round.ready ? this.complete(round, tournament) : round)), unplaced };
   }
 
-  /** Games of this tournament from the old upload: they have no round yet, so the report cannot find them. */
-  async gamesWithoutRound(userId, { id, name }) {
+  /**
+   * An event that is not on chess-results. The answer has the shape of load(), so that the import is the same.
+   * @param event  { name, timeControl, games: rows as on the screen }
+   * @param files  [{ name, text }] just added
+   */
+  async loadEvent(event, files, userId) {
+    const { name: playerName } = await this.playerOf(userId);
+    const { name, timeControl, timeClass, rows } = readEvent(event, files, playerName);
+    const stored = (await this.database.all(`
+      SELECT g.id, g.round, g.tournament_id, g.white_player, g.black_player, g.pgn_content, t.name AS tournament
+      FROM games g JOIN tournaments t ON t.id = g.tournament_id WHERE g.user_id = ?
+    `, [userId])).map(game => ({ ...game, key: keyOf(movesOf(game.pgn_content)) }));
+    const row = name ? await this.database.findTournamentByName(name, userId) : null;
+    const own = stored.filter(game => game.tournament_id === row?.id);
+
+    const read = [];
+    const checked = rows.map(item => {
+      const result = checkRow(item, read);
+      const key = keyOf(result.moves);
+      const same = stored.filter(game => key && game.key === key);
+      const here = same.find(game => game.tournament_id === row?.id);
+      const elsewhere = !here && same.find(game => nameMatch(result.opponent, `${game.white_player} ${game.black_player}`) > 0);
+      if (elsewhere) result.errors.push(`This game is already in "${elsewhere.tournament}"`);
+      return { ...result, round: result.round || Number(here?.round) || null, storedId: here?.id || null };
+    });
+    const inBatch = new Set(checked.map(item => item.storedId));
+    const others = own.filter(game => !inBatch.has(game.id) && game.round);
+    numberRounds(checked, others.map(game => Number(game.round)));
+
+    for (const item of checked) {
+      const twice = checked.filter(other => other.round === item.round).length > 1;
+      if (twice) item.errors.push(`Round ${item.round} is used more than once`);
+      // The same opponent in the same round is a corrected game; anybody else is a wrong number
+      const holder = others.find(game => Number(game.round) === item.round);
+      if (holder && nameMatch(item.opponent, `${holder.white_player} ${holder.black_player}`) > 0) item.storedId = item.storedId || holder.id;
+      else if (holder) item.errors.push(`Round ${item.round} of this event already has another game`);
+    }
+
+    const errors = [];
+    if (row?.chess_results_id) errors.push(`"${name}" was imported with its chess-results link. Add these games there`);
+    if (!name) errors.push('Write the name of the event');
+    if (!timeClass) errors.push('Write the time control, for example 90+30');
+    const dates = checked.map(item => item.date).filter(Boolean).sort();
+    const summary = {
+      id: null, name, timeControl, timeClass, location: null, startDate: dates[0] || null, endDate: dates[dates.length - 1] || null,
+      notice: null, player: { name: playerName, rating: null }, tournamentId: row?.id || null, errors, unplaced: []
+    };
+    return {
+      ...summary,
+      rounds: checked.map(item => {
+        const ready = !errors.length && !item.errors.length && !item.askColor;
+        const round = { ...item, ready, timeControl, links: item.moves.length ? gameLinks(item.moves, item.color || 'white') : null };
+        return ready ? this.complete(round, summary) : round;
+      })
+    };
+  }
+
+  /**
+   * The event without a link that this link belongs to: the one the user came from, else the same name,
+   * else the same opponents on the same days. The screen names it before the import.
+   */
+  async eventFor(userId, tournament, eventId) {
+    const linked = await this.database.get('SELECT id, name FROM tournaments WHERE user_id = ? AND chess_results_id = ?', [userId, tournament.id]);
+    if (linked) {
+      if (eventId && Number(eventId) !== linked.id) throw new ImportError(`This link is already imported as "${linked.name}".`, 409);
+      return null;
+    }
+    const events = await this.database.all('SELECT id, name FROM tournaments WHERE user_id = ? AND chess_results_id IS NULL', [userId]);
+    if (eventId) {
+      const chosen = events.find(event => event.id === Number(eventId));
+      if (!chosen) throw new ImportError('This event does not exist, or it has a link already.', 404);
+      return chosen;
+    }
+    const sameName = events.find(event => event.name === tournament.name);
+    if (sameName) return sameName;
+
+    const [from, to] = [dayNumber(tournament.startDate), dayNumber(tournament.endDate || tournament.startDate)];
+    for (const event of events) {
+      const games = await this.database.all('SELECT date, pgn_content FROM games WHERE tournament_id = ?', [event.id]);
+      const near = games.filter(({ date }) => dayNumber(date) >= from - LINK_DAYS && dayNumber(date) <= to + LINK_DAYS);
+      if (near.length < 2 || near.length < games.length) continue;
+      const { placed } = assignGames(near.map(game => game.pgn_content || '').join('\n\n'), tournament.rounds, tournament.player.name);
+      const found = Object.keys(placed).length;
+      if (found >= 2 && found * 2 > games.length) return event;
+    }
+    return null;
+  }
+
+  /** Games that wait for their round on chess-results: from the old upload, or from an event that had no link. */
+  async gamesWithoutRound(userId, { id }, earlierEvent) {
     const stored = await this.database.all(`
       SELECT g.pgn_content FROM games g JOIN tournaments t ON t.id = g.tournament_id
-      WHERE t.user_id = ? AND g.round IS NULL AND (t.chess_results_id = ? OR (t.chess_results_id IS NULL AND t.name = ?))
-    `, [userId, id, name]);
+      WHERE t.user_id = ? AND ((g.round IS NULL AND t.chess_results_id = ?) OR t.id = ?)
+    `, [userId, id, earlierEvent?.id ?? null]);
     return stored.map(game => game.pgn_content || '').join('\n\n');
   }
 
@@ -123,7 +222,7 @@ class TournamentImportService {
   /** Adds what is stored: names and ratings by colour, and a PGN written from the facts. */
   complete(round, tournament) {
     const { player } = tournament;
-    const own = [player.name, player.rating];
+    const own = [player.name || 'Player', round.ownRating || player.rating];
     const other = [round.opponent, round.opponentRating];
     const [[white, whiteElo], [black, blackElo]] = round.color === 'white' ? [own, other] : [other, own];
     const result = resultFor(round.color, round.outcome);
@@ -144,16 +243,16 @@ class TournamentImportService {
 
   async check(request) {
     const { rounds, ...tournament } = await this.load(request);
-    const stored = await this.database.all(
-      'SELECT g.id, g.round, g.moves_hash, g.pgn_content FROM games g JOIN tournaments t ON t.id = g.tournament_id WHERE t.user_id = ? AND t.chess_results_id = ?',
-      [request.userId, tournament.id]
-    );
+    const stored = await this.database.all(`
+      SELECT g.id, g.round, g.moves_hash, g.pgn_content FROM games g JOIN tournaments t ON t.id = g.tournament_id
+      WHERE t.user_id = ? AND (t.chess_results_id = ? OR t.id = ?)
+    `, [request.userId, tournament.id, tournament.tournamentId ?? null]);
     const byRound = new Map(stored.map(game => [game.round, game]));
     return {
       ...tournament,
       ready: rounds.filter(round => round.ready).length,
-      rounds: rounds.map(({ pgn, movesHash, ...round }) => {
-        const game = byRound.get(String(round.round));
+      rounds: rounds.map(({ pgn, movesHash, storedId, ...round }) => {
+        const game = request.event ? stored.find(item => item.id === storedId) : byRound.get(String(round.round));
         return { ...round, gameId: game?.id || null, unchanged: Boolean(game && round.ready && game.moves_hash === movesHash && game.pgn_content === pgn) };
       })
     };
@@ -174,6 +273,8 @@ class TournamentImportService {
     let tournament;
     try {
       tournament = await this.load(request);
+      if (tournament.errors?.length) throw new ImportError(`${tournament.errors[0]}.`);
+      if (request.event && !tournament.rounds.some(round => round.ready)) throw new ImportError('No game is ready to import.');
       if (!tournament.rounds.some(round => round.outcome)) throw new ImportError('chess-results shows no results for this player yet.');
     } catch (error) {
       this.jobs.delete(job.id);
@@ -210,7 +311,7 @@ class TournamentImportService {
   }
 
   async runSync(job, source) {
-    const tournament = await this.saveTournament(source, job.userId);
+    const tournament = source.id ? await this.saveTournament(source, job.userId) : await this.saveEvent(source, job.userId);
     for (const round of source.rounds.filter(item => item.ready)) {
       job.current = round.round;
       try {
@@ -225,18 +326,37 @@ class TournamentImportService {
     await this.database.run(
       'UPDATE tournaments SET total_games = (SELECT COUNT(*) FROM games WHERE tournament_id = ?) WHERE id = ?', [tournament.id, tournament.id]
     );
+    if (!source.id) await this.saveEventDates(tournament.id);
     await this.storageService.updatePerformanceMetrics();
   }
 
+  async saveEvent({ name, timeClass, tournamentId, rounds }, userId) {
+    const { id } = tournamentId ? { id: tournamentId } : await this.database.insertTournament({
+      name, eventType: timeClass, location: null, startDate: null, endDate: null, userId
+    });
+    await this.database.run('UPDATE tournaments SET event_type = ? WHERE id = ?', [timeClass, id]);
+    // Two games can change places, and a round can hold only one game at a time
+    for (const { storedId, round } of rounds.filter(item => item.ready && item.storedId)) {
+      await this.database.run('UPDATE games SET round = NULL WHERE id = ? AND round <> ?', [storedId, String(round)]);
+    }
+    return { id, name };
+  }
+
+  async saveEventDates(tournamentId) {
+    const games = await this.database.all('SELECT date FROM games WHERE tournament_id = ?', [tournamentId]);
+    const dates = games.map(game => game.date).filter(Boolean).map(date => String(date).replace(/-/g, '.')).sort();
+    await this.database.run('UPDATE tournaments SET start_date = ?, end_date = ? WHERE id = ?', [dates[0] || null, dates[dates.length - 1] || null, tournamentId]);
+  }
+
   async syncRound(round, tournament, userId) {
-    let stored = await this.database.get(
-      'SELECT * FROM games WHERE user_id = ? AND tournament_id = ? AND round = ?', [userId, tournament.id, String(round.round)]
-    );
+    let stored = round.storedId
+      ? await this.database.get('SELECT * FROM games WHERE user_id = ? AND id = ?', [userId, round.storedId])
+      : await this.database.get('SELECT * FROM games WHERE user_id = ? AND tournament_id = ? AND round = ?', [userId, tournament.id, String(round.round)]);
     const isNew = !stored;
     if (!stored) stored = await this.findEarlierImport(round, userId);
 
     if (stored && stored.moves_hash === round.movesHash) {
-      if (stored.pgn_content === round.pgn) return { action: 'unchanged', gameId: stored.id };
+      if (stored.pgn_content === round.pgn && stored.round === String(round.round)) return { action: 'unchanged', gameId: stored.id };
       await this.saveDetails(stored.id, round, tournament, round.movesHash);
       return { action: isNew ? 'imported' : 'updated', gameId: stored.id };
     }
@@ -253,7 +373,7 @@ class TournamentImportService {
       }
     } else {
       const inserted = await this.database.insertGame({
-        pgnFilePath: 'chess-results', whitePlayer: round.white, blackPlayer: round.black, result: round.result, userId
+        pgnFilePath: tournament.linked ? 'chess-results' : 'pgn', whitePlayer: round.white, blackPlayer: round.black, result: round.result, userId
       }, round.pgn);
       gameId = inserted.id;
     }
@@ -312,6 +432,7 @@ class TournamentImportService {
 
   async saveTournament(source, userId) {
     let row = await this.database.get('SELECT * FROM tournaments WHERE user_id = ? AND chess_results_id = ?', [userId, source.id]);
+    if (!row && source.earlierEvent) row = await this.database.get('SELECT * FROM tournaments WHERE id = ? AND user_id = ?', [source.earlierEvent.id, userId]);
     let name = row?.name || source.name;
     if (!row) {
       row = await this.database.findTournamentByName(name, userId);
@@ -324,6 +445,8 @@ class TournamentImportService {
     row = row || await this.database.insertTournament({
       name, eventType: source.timeClass, location: source.location, startDate: null, endDate: null, userId
     });
+    // Rounds numbered without a link can be wrong; each game finds its round again by its moves.
+    if (!row.chess_results_id) await this.database.run('UPDATE games SET round = NULL WHERE tournament_id = ?', [row.id]);
     // Every round is kept as chess-results shows it, so results without a PGN are not lost.
     const facts = {
       player: source.player,
@@ -334,7 +457,7 @@ class TournamentImportService {
       'UPDATE tournaments SET chess_results_id = ?, chess_results = ?, event_type = ?, location = ?, start_date = ?, end_date = ? WHERE id = ?',
       [source.id, JSON.stringify(facts), source.timeClass || row.event_type || null, source.location, source.startDate, source.endDate, row.id]
     );
-    return { id: row.id, name };
+    return { id: row.id, name, linked: true };
   }
 }
 

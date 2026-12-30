@@ -22,7 +22,7 @@ const PAGE_SIZE = 5;
       <div class="space-y-8 pb-8">
         <div>
           <h1 class="page-title">Tournaments</h1>
-          <p class="text-sm sm:text-base text-muted-foreground">Every round counts here, also rounds without a PGN.</p>
+          <p class="text-sm sm:text-base text-muted-foreground">Every round counts here, also rounds without a PGN. Events from PGNs count only the games you added.</p>
         </div>
 
         <div *ngIf="loading" role="status" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -33,7 +33,7 @@ const PAGE_SIZE = 5;
 
         <section *ngIf="data && !data.months.length" class="panel p-6 space-y-3">
           <p class="font-semibold">No tournaments yet</p>
-          <a routerLink="/upload" class="button-primary">Import one with its chess-results link</a>
+          <a routerLink="/upload" class="button-primary">Import a tournament</a>
         </section>
 
         <section *ngIf="data?.months?.length" class="flex flex-wrap items-end gap-x-6 gap-y-4">
@@ -103,7 +103,7 @@ const PAGE_SIZE = 5;
                   <tr *ngFor="let t of pageOf(group)" class="border-b border-border transition-colors hover:bg-muted/50">
                     <th scope="row" class="px-4 py-3 text-left font-normal max-w-xs">
                       <a [routerLink]="['/tournaments', t.id]" class="font-medium underline underline-offset-2">{{ t.name }}</a>
-                      <span class="block text-muted-foreground">{{ dates(t.startDate, t.endDate) }}</span>
+                      <span class="block text-muted-foreground">{{ dates(t.startDate, t.endDate) }}{{ t.chessResultsId ? '' : ', from PGNs' }}</span>
                     </th>
                     <td *ngFor="let column of columns" class="px-3 py-3 text-right whitespace-nowrap" [class.font-semibold]="column.key === 'total'">{{ score(t.results[column.key]) }}</td>
                     <td class="px-3 py-3 text-right whitespace-nowrap" [ngClass]="tone(t.player?.ratingChange)">{{ change(t.player?.ratingChange) }}</td>
@@ -126,7 +126,7 @@ const PAGE_SIZE = 5;
               <li *ngFor="let t of pageOf(group)" class="panel p-4 space-y-3">
                 <div>
                   <a [routerLink]="['/tournaments', t.id]" class="font-medium underline underline-offset-2">{{ t.name }}</a>
-                  <p class="text-sm text-muted-foreground">{{ dates(t.startDate, t.endDate) }}</p>
+                  <p class="text-sm text-muted-foreground">{{ dates(t.startDate, t.endDate) }}{{ t.chessResultsId ? '' : ', from PGNs' }}</p>
                 </div>
                 <ng-container *ngTemplateOutlet="facts; context: { results: t.results, ratingChange: t.player?.ratingChange, withMoves: group.moves.games }"></ng-container>
               </li>

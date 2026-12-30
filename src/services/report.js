@@ -121,7 +121,7 @@ function months(entries) {
       month,
       tournaments: own.length,
       results: summarise(own.flatMap(entry => entry.rounds)),
-      rating: own[0].player?.rating ?? null, // newest first
+      rating: own.find(entry => entry.player?.rating)?.player.rating ?? null, // newest first
       ratingChange: changes.every(Number.isFinite) ? round1(changes.reduce((sum, change) => sum + change, 0)) : null,
       moves: moveFigures(own.flatMap(entry => entry.rounds.map(round => round.game)))
     };

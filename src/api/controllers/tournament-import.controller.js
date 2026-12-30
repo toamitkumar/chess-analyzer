@@ -24,9 +24,14 @@ class TournamentImportController {
   }
 
   request(req) {
-    const { link, games, text, colors } = req.body || {};
+    const { link, games, text, colors, event, files, eventId } = req.body || {};
     const object = value => (value && typeof value === 'object' ? value : {});
-    return { link, games: object(games), text: String(text || ''), colors: object(colors), userId: req.userId };
+    const list = value => (Array.isArray(value) ? value.slice(0, 200) : []);
+    return {
+      link, games: object(games), text: String(text || ''), colors: object(colors), eventId: Number(eventId) || null, userId: req.userId,
+      event: event && typeof event === 'object' ? { ...event, games: list(event.games) } : null,
+      files: list(files).map(file => ({ name: String(file?.name || ''), text: String(file?.text || '') }))
+    };
   }
 
   check(req, res) {

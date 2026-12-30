@@ -1,7 +1,7 @@
 # ADR 011: A tournament comes in as one chess-results link plus the PGNs
 
 **Status**: Accepted and implemented
-**Date**: 2026-12-24
+**Date**: 2026-12-24, extended 2026-12-31 (events without a link)
 **Related issues**: #122 (time control is now stored)
 
 ## Context
@@ -24,10 +24,23 @@ After the tournament, paste the player's chess-results.com link and add the PGNs
 - `tournaments.chess_results` keeps every round as shown there, also rounds without a PGN. A tournament can be imported with the link alone.
 - `services/results.js` adds up results from every round. Accuracy, blunders and openings use only the rounds with a PGN, and the screens say how many that are.
 
+## Events without a link
+
+Some events are not on chess-results. For these events only, the facts come from the PGN tags, and the user checks them before the import.
+
+- The user gives the name and the time control one time for the event. The tags fill them in when all games agree.
+- One table shows the round, date, opponent, ratings, colour and result of each game. The user can correct each value.
+- The round comes from the start of the file name ("4th-..."), then from the Round tag, then from the order of the dates.
+- The colour is filled in only when a tag names the player. If no tag does, the user must choose.
+- The app does not accept games that were played online. They would change the tournament figures.
+- Such an event has no `chess_results`. Its games are its rounds, so a bye or a missing PGN is not counted. The screens show the label "From PGNs".
+- A game that is already in another tournament is not imported again.
+- When the link is available later, the import moves the games to the rounds on chess-results and keeps their analysis. From then on, the facts of chess-results count. The import finds the event by its name, by the button on the tournament page, or by its opponents and dates. The screen shows this before the import.
+
 ## Consequences
 
 - chess-results has no public API. If its page layout changes, reading fails with a clear message and `ChessResults.js` has to be adjusted.
 - The colour is shown there only as a style name (`Farbew...`, `Farbes...`). If it cannot be read, the side named in the PGN is filled in, or the choice is left open.
 - The stored PGN is written from the moves and the chess-results facts. Comments and side lines in the pasted text are not kept.
 - Import progress is held in memory. After a server restart, import again; finished rounds are skipped.
-- The old file upload and manual entry are no longer shown.
+- The old pages for file upload and manual entry are removed. The app does not use their API endpoints.

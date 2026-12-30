@@ -298,7 +298,7 @@ Endgame     | 72.6% | 80.5%
 Added to `dashboard.routes.js`:
 - [x] `GET /api/insights/accuracy` - Accuracy by result (win/draw/loss)
 - [x] `GET /api/insights/phases` - Aggregate phase distribution (% games ending in each phase)
-- [x] `GET /api/insights/accuracy-by-phase` - Average accuracy per phase across all games
+- [x] `GET /api/insights/accuracy-by-phase` - Average accuracy per phase, one entry per time class (ADR 013)
 - [x] `GET /api/insights/openings` - Top 10 openings with W/D/L stats
 - [x] ~~`GET /api/insights/tactics/summary`~~ - **Use `/api/blunders/dashboard` instead**
 
@@ -624,7 +624,7 @@ The insights APIs should be added to the **existing dashboard controller/service
 |----------|--------|-------------|
 | `/api/insights/accuracy` | GET | Accuracy breakdown by game result (win/draw/loss) |
 | `/api/insights/phases` | GET | Aggregate phase distribution (% games ending in each phase) |
-| `/api/insights/accuracy-by-phase` | GET | Average accuracy per phase across all games |
+| `/api/insights/accuracy-by-phase` | GET | Average accuracy per phase, one entry per time class (ADR 013) |
 | `/api/insights/openings` | GET | Top 10 openings with W/D/L stats |
 | `/api/insights/tactics/summary` | GET | Tactical patterns overview |
 | `/api/insights/tactics/hanging` | GET | Hanging pieces by piece type |

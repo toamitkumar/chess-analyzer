@@ -10,6 +10,7 @@
 const { getDatabase } = require('../models/database');
 const AccuracyCalculator = require('../models/accuracy-calculator');
 const { phaseOfHalfMove } = require('../models/game-phase');
+const { loadResults } = require('./results');
 const TacticalOpportunityService = require('./TacticalOpportunityService');
 const OpponentBlunderService = require('./OpponentBlunderService');
 
@@ -108,47 +109,30 @@ class InsightsService {
   }
 
   /**
-   * Get aggregate accuracy by game phase across all games
+   * Accuracy by phase, one entry per time class with the most games first (ADR 013: never mixed)
    * @param {string} userId - User ID
    * @param {string|null} color - Optional filter by player color
-   * @returns {Promise<Object>} Accuracy stats by phase
+   * @returns {Promise<Array>} { timeClass, games, opening, middlegame, endgame }
    */
   async getAccuracyByPhase(userId, color = null) {
-    let query = `
-      SELECT 
-        AVG(ps.opening_accuracy) as avg_opening,
-        AVG(ps.middlegame_accuracy) as avg_middlegame,
-        AVG(ps.endgame_accuracy) as avg_endgame,
-        COUNT(CASE WHEN ps.opening_accuracy IS NOT NULL THEN 1 END) as opening_games,
-        COUNT(CASE WHEN ps.middlegame_accuracy IS NOT NULL THEN 1 END) as middlegame_games,
-        COUNT(CASE WHEN ps.endgame_accuracy IS NOT NULL THEN 1 END) as endgame_games
-      FROM games g
-      LEFT JOIN phase_stats ps ON g.id = ps.game_id
-      WHERE g.user_id = ?
-    `;
-    const params = [userId];
+    const rows = await this.database.all(`
+      SELECT g.tournament_id, g.time_class, ps.opening_accuracy AS opening, ps.middlegame_accuracy AS middlegame, ps.endgame_accuracy AS endgame
+      FROM games g JOIN phase_stats ps ON ps.game_id = g.id
+      WHERE g.user_id = ?${color ? ' AND g.user_color = ?' : ''}
+    `, color ? [userId, color] : [userId]);
+    // The class of the tournament counts, as on the Tournaments page
+    const tournamentClass = new Map((await loadResults(this.database, userId)).map(entry => [entry.id, entry.timeClass]));
+    const classOf = row => (row.tournament_id && tournamentClass.get(row.tournament_id)) || row.time_class || null;
 
-    if (color) {
-      query += ' AND g.user_color = ?';
-      params.push(color);
-    }
-
-    const row = await this.database.get(query, params);
-
-    return {
-      opening: {
-        accuracy: Math.round((row?.avg_opening || 0) * 10) / 10,
-        gamesWithData: row?.opening_games || 0
-      },
-      middlegame: {
-        accuracy: Math.round((row?.avg_middlegame || 0) * 10) / 10,
-        gamesWithData: row?.middlegame_games || 0
-      },
-      endgame: {
-        accuracy: Math.round((row?.avg_endgame || 0) * 10) / 10,
-        gamesWithData: row?.endgame_games || 0
-      }
+    const average = (own, phase) => {
+      const reached = own.filter(row => row[phase] !== null);
+      const sum = reached.reduce((total, row) => total + Number(row[phase]), 0);
+      return { accuracy: reached.length ? Math.round(sum / reached.length * 10) / 10 : null, gamesWithData: reached.length };
     };
+    return [...new Set(rows.map(classOf))].map(timeClass => {
+      const own = rows.filter(row => classOf(row) === timeClass);
+      return { timeClass, games: own.length, opening: average(own, 'opening'), middlegame: average(own, 'middlegame'), endgame: average(own, 'endgame') };
+    }).sort((a, b) => b.games - a.games);
   }
 
   /**

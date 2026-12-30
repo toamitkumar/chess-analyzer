@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClientModule } from '@angular/common/http';
 import { RouterModule } from '@angular/router';
 import { LayoutComponent } from '../../components/layout/layout.component';
+import { TimeClassTabsComponent } from '../../components/time-class-tabs.component';
 import {
   ChessApiService,
   AccuracyByResultData,
@@ -42,7 +43,7 @@ interface BlunderDashboardData {
 @Component({
   selector: 'app-insights',
   standalone: true,
-  imports: [CommonModule, HttpClientModule, RouterModule, LayoutComponent],
+  imports: [CommonModule, HttpClientModule, RouterModule, LayoutComponent, TimeClassTabsComponent],
   template: `
     <app-layout>
       <div class="space-y-6 sm:space-y-8 pb-8">
@@ -166,7 +167,7 @@ interface BlunderDashboardData {
           </div>
 
           <!-- Accuracy by Phase Card -->
-          <div *ngIf="accuracyByPhase" class="group rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-xl sm:shadow-2xl hover:shadow-glow-accent hover:border-accent/50 transition-all duration-500 backdrop-blur-sm overflow-hidden">
+          <div *ngIf="phaseClass as group" class="group rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-xl sm:shadow-2xl hover:shadow-glow-accent hover:border-accent/50 transition-all duration-500 backdrop-blur-sm overflow-hidden">
             <div class="flex flex-col space-y-2 p-4 sm:p-6 bg-gradient-to-br from-accent/5 to-transparent">
               <div class="flex items-center gap-3">
                 <div class="p-2 rounded-lg bg-accent/10 group-hover:bg-accent/20 transition-colors duration-300">
@@ -182,41 +183,16 @@ interface BlunderDashboardData {
             </div>
             <div class="p-4 sm:p-6 pt-2">
               <div class="space-y-3 sm:space-y-4">
-                <!-- Opening -->
-                <div class="space-y-2">
+                <app-time-class-tabs class="block" [classes]="accuracyByPhase" [current]="group" [count]="gameCount" (chosen)="phaseTimeClass = $event"></app-time-class-tabs>
+                <div *ngFor="let phase of phases" class="space-y-2">
                   <div class="flex items-center justify-between">
-                    <span class="font-medium text-sm sm:text-base text-foreground">Opening</span>
-                    <span class="text-base sm:text-lg font-bold text-chart-1">{{ accuracyByPhase.opening.gamesWithData ? (accuracyByPhase.opening.accuracy | number:'1.1-1') + '%' : '–' }}</span>
+                    <span class="font-medium text-sm sm:text-base text-foreground">{{ phase.name }}</span>
+                    <span class="text-base sm:text-lg font-bold" [ngClass]="phase.text">{{ group[phase.key].accuracy === null ? '–' : (group[phase.key].accuracy | number:'1.1-1') + '%' }}</span>
                   </div>
                   <div class="relative h-2 sm:h-3 w-full overflow-hidden rounded-full bg-muted/50">
-                    <div class="h-full bg-gradient-to-r from-chart-1 to-chart-1/80 rounded-full transition-all duration-1000"
-                      [style.width.%]="accuracyByPhase.opening.accuracy"></div>
+                    <div class="h-full rounded-full transition-all duration-1000" [ngClass]="phase.bar" [style.width.%]="group[phase.key].accuracy ?? 0"></div>
                   </div>
-                  <p class="text-xs text-muted-foreground">{{ accuracyByPhase.opening.gamesWithData }} games</p>
-                </div>
-                <!-- Middlegame -->
-                <div class="space-y-2">
-                  <div class="flex items-center justify-between">
-                    <span class="font-medium text-sm sm:text-base text-foreground">Middlegame</span>
-                    <span class="text-base sm:text-lg font-bold text-chart-2">{{ accuracyByPhase.middlegame.gamesWithData ? (accuracyByPhase.middlegame.accuracy | number:'1.1-1') + '%' : '–' }}</span>
-                  </div>
-                  <div class="relative h-2 sm:h-3 w-full overflow-hidden rounded-full bg-muted/50">
-                    <div class="h-full bg-gradient-to-r from-chart-2 to-chart-2/80 rounded-full transition-all duration-1000"
-                      [style.width.%]="accuracyByPhase.middlegame.accuracy"></div>
-                  </div>
-                  <p class="text-xs text-muted-foreground">{{ accuracyByPhase.middlegame.gamesWithData }} games</p>
-                </div>
-                <!-- Endgame -->
-                <div class="space-y-2">
-                  <div class="flex items-center justify-between">
-                    <span class="font-medium text-sm sm:text-base text-foreground">Endgame</span>
-                    <span class="text-base sm:text-lg font-bold text-chart-3">{{ accuracyByPhase.endgame.gamesWithData ? (accuracyByPhase.endgame.accuracy | number:'1.1-1') + '%' : '–' }}</span>
-                  </div>
-                  <div class="relative h-2 sm:h-3 w-full overflow-hidden rounded-full bg-muted/50">
-                    <div class="h-full bg-gradient-to-r from-chart-3 to-chart-3/80 rounded-full transition-all duration-1000"
-                      [style.width.%]="accuracyByPhase.endgame.accuracy"></div>
-                  </div>
-                  <p class="text-xs text-muted-foreground">{{ accuracyByPhase.endgame.gamesWithData }} games</p>
+                  <p class="text-xs text-muted-foreground">{{ group[phase.key].gamesWithData }} {{ group[phase.key].gamesWithData === 1 ? 'game' : 'games' }}</p>
                 </div>
               </div>
             </div>
@@ -567,7 +543,7 @@ interface BlunderDashboardData {
         </div>
 
         <!-- No Data State -->
-        <div *ngIf="!loading && !error && !accuracyByResult && !phaseDistribution && !accuracyByPhase && (!openingPerformance || openingPerformance.length === 0)"
+        <div *ngIf="!loading && !error && !accuracyByResult && !phaseDistribution && !accuracyByPhase.length && (!openingPerformance || openingPerformance.length === 0)"
              class="text-center py-12 sm:py-16 animate-fade-in">
           <div class="p-4 rounded-full bg-muted/30 w-16 h-16 sm:w-20 sm:h-20 mx-auto mb-4 flex items-center justify-center">
             <svg class="w-8 h-8 sm:w-10 sm:h-10 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -584,7 +560,14 @@ interface BlunderDashboardData {
 export class InsightsComponent implements OnInit {
   accuracyByResult: AccuracyByResultData | null = null;
   phaseDistribution: PhaseDistributionData | null = null;
-  accuracyByPhase: AccuracyByPhaseData | null = null;
+  accuracyByPhase: AccuracyByPhaseData[] = [];
+  phaseTimeClass: string | null | undefined;
+  readonly gameCount = (group: AccuracyByPhaseData) => group.games;
+  readonly phases = [
+    { key: 'opening', name: 'Opening', text: 'text-chart-1', bar: 'bg-gradient-to-r from-chart-1 to-chart-1/80' },
+    { key: 'middlegame', name: 'Middlegame', text: 'text-chart-2', bar: 'bg-gradient-to-r from-chart-2 to-chart-2/80' },
+    { key: 'endgame', name: 'Endgame', text: 'text-chart-3', bar: 'bg-gradient-to-r from-chart-3 to-chart-3/80' }
+  ] as const;
   openingPerformance: OpeningPerformanceData[] = [];
   blunderData: BlunderDashboardData | null = null;
   tacticalOpportunities: TacticalOpportunitiesData | null = null;
@@ -595,6 +578,11 @@ export class InsightsComponent implements OnInit {
   colorFilter: 'white' | 'black' | null = null;
 
   constructor(private chessApi: ChessApiService) {}
+
+  /** The chosen time class, else the one with the most games */
+  get phaseClass(): AccuracyByPhaseData | null {
+    return this.accuracyByPhase.find(group => group.timeClass === this.phaseTimeClass) ?? this.accuracyByPhase[0] ?? null;
+  }
 
   ngOnInit() {
     this.loadData();

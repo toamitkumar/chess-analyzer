@@ -13,6 +13,7 @@ The coach goes through games one by one in Lichess; what is lost is the view ove
 - `services/report.js` works out everything once. The Tournaments page shows it, and `services/coach-page.js` writes it as one HTML file.
 - **Time classes are never mixed.** Classical, rapid and blitz each have their own months and totals.
 - **Results count every round; figures from moves count games with a PGN**, and always say how many. A month without PGNs still has its results and rating.
+- Phases of the game are on Insights (accuracy, one time class at a time) and on Blunders, not on the Tournaments page. The coach page has them, because it stands alone.
 - A tournament belongs to the month it started in, because its rating change cannot be split.
 - "Predicted" is the score expected from the two ratings, with a gap counting as 400 points at most. It makes months comparable that had opponents of different strength.
 - Findings are fixed rules with their numbers in the sentence. None is made from fewer than 5 games. They describe; they do not say why.

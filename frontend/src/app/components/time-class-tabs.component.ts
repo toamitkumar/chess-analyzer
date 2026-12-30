@@ -1,6 +1,5 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { ClassReport } from '../services/chess-api.service';
 import { titleOfClass } from '../pages/tournaments/results-format';
 
 /** Classical, rapid and blitz are never shown together (ADR 013). */
@@ -17,10 +16,11 @@ import { titleOfClass } from '../pages/tournaments/results-format';
     </div>
   `
 })
-export class TimeClassTabsComponent {
-  @Input({ required: true }) classes: ClassReport[] = [];
-  @Input() current: ClassReport | null = null;
-  @Input() count: (group: ClassReport) => number = group => group.tournaments.length;
+export class TimeClassTabsComponent<T extends { timeClass: string | null }> {
+  @Input({ required: true }) classes: T[] = [];
+  @Input() current: T | null = null;
+  /** The number behind each name */
+  @Input({ required: true }) count!: (group: T) => number;
   @Output() chosen = new EventEmitter<string | null>();
   readonly titleOf = titleOfClass;
 }

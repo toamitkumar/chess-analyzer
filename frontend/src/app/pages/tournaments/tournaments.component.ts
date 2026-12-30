@@ -51,7 +51,7 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore, titleO
         <p *ngIf="data?.months?.length && !data!.classes.length" class="text-sm">No tournament in this period. Choose other months.</p>
 
         <ng-container *ngIf="data?.classes?.length">
-          <app-time-class-tabs class="block" [classes]="data!.classes" [current]="current" (chosen)="timeClass = $event"></app-time-class-tabs>
+          <app-time-class-tabs class="block" [classes]="data!.classes" [current]="current" [count]="tournamentCount" (chosen)="timeClass = $event"></app-time-class-tabs>
 
           <section *ngIf="current as group" class="space-y-6">
             <h2 class="sr-only">{{ titleOf(group.timeClass) }}</h2>
@@ -162,17 +162,6 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore, titleO
               </table>
             </div>
             </details>
-
-            <details *ngIf="group.moves.games" class="panel fold">
-              <summary>By phase of the game</summary>
-              <dl class="grid gap-4 px-4 pb-5 text-sm sm:grid-cols-3 sm:px-6">
-                <div *ngFor="let p of group.phases">
-                  <dt class="text-muted-foreground">{{ phaseNames[p.phase] }}</dt>
-                  <dd class="text-xl font-bold">{{ p.accuracy === null ? '–' : p.accuracy + '%' }}</dd>
-                  <dd class="text-muted-foreground">{{ p.blunders }} {{ p.blunders === 1 ? 'blunder' : 'blunders' }} in {{ p.games }} {{ p.games === 1 ? 'game' : 'games' }}</dd>
-                </div>
-              </dl>
-            </details>
           </section>
           <p class="text-sm text-muted-foreground">Predicted is the score the two ratings lead one to expect. A tournament counts in the month it started. With fewer than 5 games, a difference says little; the charts show such months as hollow points. Higher rated and lower rated compare the opponent with his rating at that tournament. Unrated opponents, byes and forfeits are only in the score.</p>
 
@@ -206,11 +195,11 @@ export class TournamentsComponent implements OnInit {
     { key: 'black', label: 'Black' }
   ];
   readonly monthColumns = ['Score', 'Predicted', 'Rating', 'Rating change', 'Accuracy', 'Blunders per game', 'With PGN'];
-  readonly phaseNames: Record<string, string> = { opening: 'Opening, moves 1–10', middlegame: 'Middlegame, moves 11–30', endgame: 'From move 31' };
   readonly score = formatScore;
   readonly change = formatChange;
   readonly tone = changeTone;
   readonly titleOf = titleOfClass;
+  readonly tournamentCount = (group: ClassReport) => group.tournaments.length;
   readonly Trophy = Trophy;
   readonly TrendingUp = TrendingUp;
   readonly Target = Target;

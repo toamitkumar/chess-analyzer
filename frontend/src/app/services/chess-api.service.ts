@@ -53,12 +53,15 @@ export interface PhaseDistributionData {
   totalGames: number;
 }
 
+/** One time class; accuracy is null when no game reached the phase */
 export interface AccuracyByPhaseData {
-  opening: { accuracy: number; gamesWithData: number; avgCentipawnLoss?: number };
-  middlegame: { accuracy: number; gamesWithData: number; avgCentipawnLoss?: number };
-  endgame: { accuracy: number; gamesWithData: number; avgCentipawnLoss?: number };
-  totalGames: number;
+  timeClass: string | null;
+  games: number;
+  opening: PhaseAccuracy;
+  middlegame: PhaseAccuracy;
+  endgame: PhaseAccuracy;
 }
+export interface PhaseAccuracy { accuracy: number | null; gamesWithData: number; }
 
 export interface OpeningPerformanceData {
   ecoCode: string;
@@ -224,7 +227,6 @@ export interface ClassReport {
   tournaments: TournamentResults[];
   results: ResultSummary;
   months: MonthResults[];
-  phases: Array<{ phase: string; games: number; accuracy: number | null; blunders: number }>;
   findings: string[];
   nextSteps: NextStep[];
   charts: Array<{ title: string; svg: string }>;
@@ -400,13 +402,13 @@ export class ChessApiService {
   }
 
   /**
-   * Get aggregate accuracy by game phase across all games
+   * Get accuracy by game phase, one entry per time class
    * @param color Optional filter by player color
    */
-  getAccuracyByPhase(color?: 'white' | 'black'): Observable<InsightsApiResponse<AccuracyByPhaseData>> {
+  getAccuracyByPhase(color?: 'white' | 'black'): Observable<InsightsApiResponse<AccuracyByPhaseData[]>> {
     const params: any = {};
     if (color) params.color = color;
-    return this.http.get<InsightsApiResponse<AccuracyByPhaseData>>(
+    return this.http.get<InsightsApiResponse<AccuracyByPhaseData[]>>(
       `${this.baseUrl}/insights/accuracy-by-phase`,
       { params }
     );

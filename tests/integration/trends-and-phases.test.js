@@ -62,9 +62,10 @@ describe('insights and trends', () => {
   });
 
   test('accuracy by phase averages only games that reached the phase', async () => {
-    expect(await insights.getAccuracyByPhase(userId)).toEqual({
+    expect(await insights.getAccuracyByPhase(userId)).toEqual([{
+      timeClass: 'classical', games: 3,
       opening: { accuracy: 80, gamesWithData: 3 }, middlegame: { accuracy: 75, gamesWithData: 2 }, endgame: { accuracy: 70, gamesWithData: 1 }
-    });
+    }]);
   });
 
   test('accuracy by result keeps wins of both colours', async () => {
@@ -113,8 +114,19 @@ describe('insights and trends', () => {
   test('the upgrade fills older games and corrects the phase of stored blunders', async () => {
     await db.run('DELETE FROM phase_stats WHERE game_id IN (SELECT id FROM games WHERE user_id = ?)', [userId]);
     await new Migration023(db).up();
-    expect((await insights.getAccuracyByPhase(userId)).endgame).toEqual({ accuracy: 70, gamesWithData: 1 });
+    expect((await insights.getAccuracyByPhase(userId))[0].endgame).toEqual({ accuracy: 70, gamesWithData: 1 });
     const rows = await db.all('SELECT bd.phase FROM blunder_details bd JOIN games g ON g.id = bd.game_id WHERE g.user_id = ? ORDER BY g.date', [userId]);
     expect(rows.map(row => row.phase)).toEqual(['middlegame', 'endgame']);
+  });
+
+  // Last, because it adds a game
+  test('accuracy by phase keeps time classes apart, by the class of the tournament', async () => {
+    const { id: rapid } = await db.get("SELECT id FROM tournaments WHERE user_id = ? AND event_type = 'rapid'", [userId]);
+    // The game itself says classical, as an older upload may
+    await game(rapid, 1, { color: 'black', result: '1-0', date: '2026.08.01', moves: 20, loss: 150 });
+    const classes = await insights.getAccuracyByPhase(userId);
+    expect(classes.map(c => [c.timeClass, c.games, c.opening.accuracy])).toEqual([['classical', 3, 80], ['rapid', 1, 50]]);
+    expect(classes[1].endgame).toEqual({ accuracy: null, gamesWithData: 0 });
+    expect((await insights.getAccuracyByPhase(userId, 'white')).map(c => [c.timeClass, c.games])).toEqual([['classical', 2]]);
   });
 });

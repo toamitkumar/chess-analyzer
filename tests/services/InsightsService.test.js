@@ -59,14 +59,10 @@ describe('InsightsService', () => {
   });
 
   describe('getAccuracyByPhase', () => {
-    it('should return empty stats when no phase_stats exist', async () => {
+    it('should return no time class when no phase_stats exist', async () => {
       mockDatabase.all.mockResolvedValue([]);
 
-      const result = await insightsService.getAccuracyByPhase('user123');
-
-      expect(result.opening.accuracy).toBe(0);
-      expect(result.middlegame.accuracy).toBe(0);
-      expect(result.endgame.accuracy).toBe(0);
+      expect(await insightsService.getAccuracyByPhase('user123')).toEqual([]);
     });
   });
 

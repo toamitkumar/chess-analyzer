@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { formatDates } from '../tournaments/results-format';
+import { expectsMoves, formatDates } from '../tournaments/results-format';
 import { ChessApiService, Color, ImportCheck, ImportJob, ImportRound } from '../../services/chess-api.service';
 
 const POLL_MS = 2000;
@@ -301,7 +301,7 @@ export class TournamentImportComponent implements OnInit, OnDestroy {
     if (round.errors.length) return 'Not ready';
     if (this.needsColor(round)) return 'Choose the colour';
     if (round.unchanged || (round.gameId && !round.text)) return 'Already imported';
-    return round.ready ? (round.gameId ? 'Will be updated' : 'Ready') : 'No PGN yet';
+    return round.ready ? (round.gameId ? 'Will be updated' : 'Ready') : expectsMoves(this.tournament?.timeClass) ? 'No PGN yet' : 'Result only';
   }
 
   summaryOf(job: ImportJob): string {

@@ -2,9 +2,9 @@ import { Component, Input, OnChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TournamentResults } from '../../services/chess-api.service';
-import { formatDates } from './results-format';
+import { expectsMoves, formatDates } from './results-format';
 
-type Game = TournamentResults['rounds'][number] & { tournament: string };
+type Game = TournamentResults['rounds'][number] & { tournament: string; timeClass: string | null };
 const POINTS = { win: 1, draw: 0.5, loss: 0 };
 
 /** Every round of one time class, to be narrowed down by opening, colour, result and opponent. */
@@ -65,7 +65,7 @@ export class GamesListComponent implements OnChanges {
   private games: Game[] = [];
 
   ngOnChanges() {
-    this.games = this.tournaments.flatMap(t => t.rounds.filter(r => r.outcome).map(r => ({ ...r, tournament: t.name })));
+    this.games = this.tournaments.flatMap(t => t.rounds.filter(r => r.outcome).map(r => ({ ...r, tournament: t.name, timeClass: t.timeClass })));
     this.openings = [...new Set(this.games.map(g => g.game?.opening).filter((name): name is string => !!name))].sort();
     if (!this.openings.includes(this.opening)) this.opening = '';
     this.filter();
@@ -85,7 +85,7 @@ export class GamesListComponent implements OnChanges {
   describe(g: Game): string {
     if (!g.played) return 'Bye or forfeit';
     const parts = [g.color === 'white' ? 'White' : g.color === 'black' ? 'Black' : 'Colour unknown'];
-    if (!g.game) return `${parts[0]}, no PGN`;
+    if (!g.game) return `${parts[0]}, ${expectsMoves(g.timeClass) ? 'no PGN' : 'result only'}`;
     parts.push(g.game.opening || 'Opening unknown');
     if (g.game.analysed) parts.push(`${g.game.accuracy}% accuracy`, `${g.game.blunders} ${g.game.blunders === 1 ? 'blunder' : 'blunders'}`);
     return parts.join(', ');

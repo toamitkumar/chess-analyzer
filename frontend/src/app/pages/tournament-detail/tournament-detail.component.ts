@@ -4,7 +4,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { LayoutComponent } from '../../components/layout/layout.component';
 import { ChessApiService, TournamentResults } from '../../services/chess-api.service';
-import { changeTone, formatChange, formatDates, formatScore } from '../tournaments/results-format';
+import { changeTone, expectsMoves, formatChange, formatDates, formatScore } from '../tournaments/results-format';
 
 type Round = TournamentResults['rounds'][number];
 
@@ -34,7 +34,7 @@ type Round = TournamentResults['rounds'][number];
             </div>
           </section>
 
-          <section class="panel">
+          <section *ngIf="t.moves.games || expectsMoves(t.timeClass)" class="panel">
             <div class="panel-head"><h2 class="panel-title">Moves, based on {{ t.moves.games }} of {{ t.results.played }} games</h2></div>
             <div class="p-4 sm:p-6 space-y-3">
             <dl *ngIf="t.moves.games; else noMoves" class="grid grid-cols-2 md:grid-cols-4 gap-4 tabular-nums">
@@ -42,7 +42,7 @@ type Round = TournamentResults['rounds'][number];
               <div><dt class="text-sm text-muted-foreground">Blunders per game</dt><dd class="text-2xl font-bold">{{ t.moves.blundersPerGame }}</dd></div>
             </dl>
             <ng-template #noMoves><p class="text-sm text-muted-foreground">No PGN yet, so there is no accuracy, blunder or opening analysis.</p></ng-template>
-            <a *ngIf="t.chessResultsId && t.results.withPgn < t.results.played" routerLink="/upload" [queryParams]="{ tournament: t.chessResultsId }"
+            <a *ngIf="t.chessResultsId && expectsMoves(t.timeClass) && t.results.withPgn < t.results.played" routerLink="/upload" [queryParams]="{ tournament: t.chessResultsId }"
               class="button-secondary">Add missing PGNs</a>
             </div>
           </section>
@@ -55,7 +55,7 @@ type Round = TournamentResults['rounds'][number];
                   <p class="font-medium">{{ r.round }}. {{ r.opponent }}<span *ngIf="r.played" class="font-normal text-muted-foreground"> ({{ r.opponentRating ?? 'no rating' }})</span></p>
                   <p class="text-sm text-muted-foreground">
                     <ng-container *ngIf="r.gameId; else without">{{ r.game?.opening || 'Opening unknown' }}<ng-container *ngIf="r.game?.analysed">, {{ r.game!.accuracy }}% accuracy, {{ r.game!.blunders }} {{ r.game!.blunders === 1 ? 'blunder' : 'blunders' }}</ng-container></ng-container>
-                    <ng-template #without>{{ r.played ? 'No PGN' : 'Bye or forfeit' }}</ng-template>
+                    <ng-template #without>{{ !r.played ? 'Bye or forfeit' : expectsMoves(t.timeClass) ? 'No PGN' : 'Result only' }}</ng-template>
                   </p>
                   <ul *ngIf="r.game?.positions?.length" class="text-sm list-disc pl-5 my-1">
                     <li *ngFor="let p of r.game!.positions"><a [href]="p.link" target="_blank" rel="noopener" class="underline underline-offset-2">Move {{ p.move }}</a>: played {{ p.played }}, better was {{ p.better }}</li>
@@ -79,6 +79,7 @@ type Round = TournamentResults['rounds'][number];
 })
 export class TournamentDetailComponent implements OnInit {
   readonly dates = formatDates;
+  readonly expectsMoves = expectsMoves;
   tournament: TournamentResults | null = null;
   resultFacts: Array<{ label: string; value: string | number; tone?: string }> = [];
   readonly tones = { win: 'badge-good', draw: '', loss: 'badge-bad' };

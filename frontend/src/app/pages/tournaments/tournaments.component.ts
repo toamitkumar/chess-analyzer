@@ -5,7 +5,7 @@ import { RouterModule } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { firstValueFrom } from 'rxjs';
 import { LayoutComponent } from '../../components/layout/layout.component';
-import { ChessApiService, ClassReport, Period, TournamentReport } from '../../services/chess-api.service';
+import { ChessApiService, ClassReport, Period, ResultRecord, TournamentReport } from '../../services/chess-api.service';
 import { GamesListComponent } from './games-list.component';
 import { StatCardComponent } from '../../components/stat-card.component';
 import { Target, TrendingUp, TriangleAlert, Trophy } from 'lucide-angular';
@@ -69,10 +69,16 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
           <section *ngIf="current as group" class="space-y-6">
             <h2 class="sr-only">{{ titleOf(group.timeClass) }}</h2>
             <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <app-stat-card title="Score" [value]="score(group.results.total)" [icon]="Trophy" [subtitle]="recordOf(group)"></app-stat-card>
+              <app-stat-card title="Score" [value]="score(group.results.total)" [icon]="Trophy" [subtitle]="recordOf(group.results.total)"></app-stat-card>
               <app-stat-card title="Rating" [value]="group.months[0]?.rating ?? '–'" [icon]="TrendingUp" variant="success" [subtitle]="change(changeIn(group)) + ' over these tournaments'"></app-stat-card>
-              <app-stat-card title="Accuracy" [value]="group.moves.accuracy === null ? '–' : group.moves.accuracy + '%'" [icon]="Target" [subtitle]="gamesWithMoves(group)"></app-stat-card>
-              <app-stat-card title="Blunders per game" [value]="group.moves.blundersPerGame ?? '–'" [icon]="TriangleAlert" variant="warning" [subtitle]="gamesWithMoves(group)"></app-stat-card>
+              <ng-container *ngIf="group.moves.games; else byColour">
+                <app-stat-card title="Accuracy" [value]="group.moves.accuracy === null ? '–' : group.moves.accuracy + '%'" [icon]="Target" [subtitle]="gamesWithMoves(group)"></app-stat-card>
+                <app-stat-card title="Blunders per game" [value]="group.moves.blundersPerGame ?? '–'" [icon]="TriangleAlert" variant="warning" [subtitle]="gamesWithMoves(group)"></app-stat-card>
+              </ng-container>
+              <ng-template #byColour>
+                <app-stat-card title="Score as White" [value]="score(group.results.white)" [icon]="Target" [subtitle]="recordOf(group.results.white)"></app-stat-card>
+                <app-stat-card title="Score as Black" [value]="score(group.results.black)" [icon]="Target" [subtitle]="recordOf(group.results.black)"></app-stat-card>
+              </ng-template>
             </div>
 
             <div *ngIf="group.findings.length" class="panel border-accent/30">
@@ -108,7 +114,7 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
                 <thead>
                   <tr class="border-b border-border text-muted-foreground">
                     <th scope="col" class="px-4 py-3 text-left font-medium">Month</th>
-                    <th *ngFor="let name of monthColumns" scope="col" class="px-3 py-3 text-right font-medium">{{ name }}</th>
+                    <th *ngFor="let name of group.moves.games ? monthColumns : monthColumns.slice(0, 4)" scope="col" class="px-3 py-3 text-right font-medium">{{ name }}</th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-border">
@@ -118,9 +124,11 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
                     <td class="px-3 py-3 text-right whitespace-nowrap">{{ m.results.rated.games ? m.results.rated.expected + ' / ' + m.results.rated.games : '–' }}</td>
                     <td class="px-3 py-3 text-right">{{ m.rating ?? '–' }}</td>
                     <td class="px-3 py-3 text-right whitespace-nowrap" [ngClass]="tone(m.ratingChange)">{{ change(m.ratingChange) }}</td>
-                    <td class="px-3 py-3 text-right">{{ m.moves.accuracy === null ? '–' : m.moves.accuracy + '%' }}</td>
-                    <td class="px-3 py-3 text-right">{{ m.moves.blundersPerGame ?? '–' }}</td>
-                    <td class="px-4 py-3 text-right whitespace-nowrap">{{ m.moves.games }} of {{ m.results.played }}</td>
+                    <ng-container *ngIf="group.moves.games">
+                      <td class="px-3 py-3 text-right">{{ m.moves.accuracy === null ? '–' : m.moves.accuracy + '%' }}</td>
+                      <td class="px-3 py-3 text-right">{{ m.moves.blundersPerGame ?? '–' }}</td>
+                      <td class="px-4 py-3 text-right whitespace-nowrap">{{ m.moves.games }} of {{ m.results.played }}</td>
+                    </ng-container>
                   </tr>
                 </tbody>
               </table>
@@ -147,7 +155,7 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
                     <th scope="col" class="px-4 py-3 text-left font-medium">Tournament</th>
                     <th *ngFor="let column of columns" scope="col" class="px-3 py-3 text-right font-medium">{{ column.label }}</th>
                     <th scope="col" class="px-3 py-3 text-right font-medium">Rating change</th>
-                    <th scope="col" class="px-4 py-3 text-right font-medium">With PGN</th>
+                    <th *ngIf="group.moves.games" scope="col" class="px-4 py-3 text-right font-medium">With PGN</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -158,7 +166,7 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
                     </th>
                     <td *ngFor="let column of columns" class="px-3 py-3 text-right whitespace-nowrap" [class.font-semibold]="column.key === 'total'">{{ score(t.results[column.key]) }}</td>
                     <td class="px-3 py-3 text-right whitespace-nowrap" [ngClass]="tone(t.player?.ratingChange)">{{ change(t.player?.ratingChange) }}</td>
-                    <td class="px-4 py-3 text-right whitespace-nowrap">{{ t.results.withPgn }} of {{ t.results.played }}</td>
+                    <td *ngIf="group.moves.games" class="px-4 py-3 text-right whitespace-nowrap">{{ t.results.withPgn }} of {{ t.results.played }}</td>
                   </tr>
                 </tbody>
                 <tfoot *ngIf="group.tournaments.length > 1">
@@ -166,7 +174,7 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
                     <th scope="row" class="px-4 py-3 text-left">Together</th>
                     <td *ngFor="let column of columns" class="px-3 py-3 text-right whitespace-nowrap">{{ score(group.results[column.key]) }}</td>
                     <td class="px-3 py-3 text-right whitespace-nowrap" [ngClass]="tone(changeIn(group))">{{ change(changeIn(group)) }}</td>
-                    <td class="px-4 py-3 text-right whitespace-nowrap">{{ group.results.withPgn }} of {{ group.results.played }}</td>
+                    <td *ngIf="group.moves.games" class="px-4 py-3 text-right whitespace-nowrap">{{ group.results.withPgn }} of {{ group.results.played }}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -178,11 +186,11 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
                   <a [routerLink]="['/tournaments', t.id]" class="font-medium underline underline-offset-2">{{ t.name }}</a>
                   <p class="text-sm text-muted-foreground">{{ dates(t.startDate, t.endDate) }}</p>
                 </div>
-                <ng-container *ngTemplateOutlet="facts; context: { results: t.results, ratingChange: t.player?.ratingChange }"></ng-container>
+                <ng-container *ngTemplateOutlet="facts; context: { results: t.results, ratingChange: t.player?.ratingChange, withMoves: group.moves.games }"></ng-container>
               </li>
               <li *ngIf="group.tournaments.length > 1" class="panel border-foreground p-4 space-y-3">
                 <p class="font-semibold">Together</p>
-                <ng-container *ngTemplateOutlet="facts; context: { results: group.results, ratingChange: changeIn(group) }"></ng-container>
+                <ng-container *ngTemplateOutlet="facts; context: { results: group.results, ratingChange: changeIn(group), withMoves: group.moves.games }"></ng-container>
               </li>
             </ul>
 
@@ -191,11 +199,11 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore } from 
           <p class="text-sm text-muted-foreground">Predicted is the score the two ratings lead one to expect. A tournament counts in the month it started. With fewer than 5 games, a difference says little; the charts show such months as hollow points. Higher rated and lower rated compare the opponent with his rating at that tournament. Unrated opponents, byes and forfeits are only in the score.</p>
         </ng-container>
 
-        <ng-template #facts let-results="results" let-ratingChange="ratingChange">
+        <ng-template #facts let-results="results" let-ratingChange="ratingChange" let-withMoves="withMoves">
           <dl class="grid grid-cols-2 gap-x-6 gap-y-2 text-sm tabular-nums">
             <div *ngFor="let column of columns" class="flex justify-between gap-2"><dt class="text-muted-foreground">{{ column.label }}</dt><dd class="font-medium whitespace-nowrap">{{ score(results[column.key]) }}</dd></div>
             <div class="flex justify-between gap-2"><dt class="text-muted-foreground">Rating</dt><dd class="font-medium whitespace-nowrap" [ngClass]="tone(ratingChange)">{{ change(ratingChange) }}</dd></div>
-            <div class="flex justify-between gap-2"><dt class="text-muted-foreground">With PGN</dt><dd class="font-medium whitespace-nowrap">{{ results.withPgn }} of {{ results.played }}</dd></div>
+            <div *ngIf="withMoves" class="flex justify-between gap-2"><dt class="text-muted-foreground">With PGN</dt><dd class="font-medium whitespace-nowrap">{{ results.withPgn }} of {{ results.played }}</dd></div>
           </dl>
         </ng-template>
       </div>
@@ -288,7 +296,7 @@ export class TournamentsComponent implements OnInit {
     return this.data?.classes.find(group => group.timeClass === this.timeClass) ?? this.data?.classes[0] ?? null;
   }
 
-  recordOf({ results: { total } }: ClassReport) { return `${total.wins} won, ${total.draws} drawn, ${total.losses} lost`; }
+  recordOf({ wins, draws, losses }: ResultRecord) { return `${wins} won, ${draws} drawn, ${losses} lost`; }
 
   gamesWithMoves({ moves, results }: ClassReport) { return `From ${moves.games} of ${results.played} games`; }
 

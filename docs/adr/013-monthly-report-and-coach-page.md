@@ -14,7 +14,7 @@ The coach goes through games one by one in Lichess; what is lost is the view ove
 - **Time classes are never mixed.** Classical, rapid and blitz each have their own months and totals.
 - **Results count every round; figures from moves count games with a PGN**, and always say how many. A month without PGNs still has its results and rating.
 - The Tournaments page lists 5 tournaments at a time; the totals below them are always of all.
-- Phases of the game are on Insights (accuracy, one time class at a time) and on Blunders, not on the Tournaments page. The coach page has them, because it stands alone.
+- Months and phases of the game are on Insights, not on the Tournaments page; blunders by phase are also on Blunders. All of Insights shows one time class at a time. The coach page has everything, because it stands alone.
 - A tournament belongs to the month it started in, because its rating change cannot be split.
 - "Predicted" is the score expected from the two ratings, with a gap counting as 400 points at most. It makes months comparable that had opponents of different strength.
 - Findings are fixed rules with their numbers in the sentence. None is made from fewer than 5 games. They describe; they do not say why.

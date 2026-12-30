@@ -7,6 +7,9 @@
 
 const InsightsService = require('../../services/InsightsService');
 
+/** Every endpoint takes ?timeClass= and ?color=, so that classical and rapid are not mixed (ADR 013). */
+const onlyOf = ({ timeClass, color }) => ({ timeClass: timeClass || null, color: color || null });
+
 class InsightsController {
   constructor() {
     this.insightsService = new InsightsService();
@@ -18,8 +21,7 @@ class InsightsController {
    */
   async getAccuracyByResult(req, res) {
     try {
-      const color = req.query.color || null;
-      const result = await this.insightsService.getAccuracyByResult(req.userId, color);
+      const result = await this.insightsService.getAccuracyByResult(req.userId, onlyOf(req.query));
       res.json({ success: true, data: result });
     } catch (error) {
       console.error('Accuracy by result API error:', error);
@@ -33,8 +35,7 @@ class InsightsController {
    */
   async getPhaseDistribution(req, res) {
     try {
-      const color = req.query.color || null;
-      const result = await this.insightsService.getPhaseDistribution(req.userId, color);
+      const result = await this.insightsService.getPhaseDistribution(req.userId, onlyOf(req.query));
       res.json({ success: true, data: result });
     } catch (error) {
       console.error('Phase distribution API error:', error);
@@ -48,8 +49,7 @@ class InsightsController {
    */
   async getAccuracyByPhase(req, res) {
     try {
-      const color = req.query.color || null;
-      const result = await this.insightsService.getAccuracyByPhase(req.userId, color);
+      const result = await this.insightsService.getAccuracyByPhase(req.userId, onlyOf(req.query));
       res.json({ success: true, data: result });
     } catch (error) {
       console.error('Accuracy by phase API error:', error);
@@ -64,8 +64,7 @@ class InsightsController {
   async getOpeningPerformance(req, res) {
     try {
       const limit = req.query.limit ? parseInt(req.query.limit) : 10;
-      const color = req.query.color || null;
-      const result = await this.insightsService.getOpeningPerformance(req.userId, limit, color);
+      const result = await this.insightsService.getOpeningPerformance(req.userId, limit, onlyOf(req.query));
       res.json({ success: true, data: result });
     } catch (error) {
       console.error('Opening performance API error:', error);
@@ -79,7 +78,7 @@ class InsightsController {
    */
   async getTacticalOpportunities(req, res) {
     try {
-      const result = await this.insightsService.getTacticalOpportunities(req.userId);
+      const result = await this.insightsService.getTacticalOpportunities(req.userId, onlyOf(req.query));
       res.json({ success: true, data: result });
     } catch (error) {
       console.error('Tactical opportunities API error:', error);
@@ -93,7 +92,7 @@ class InsightsController {
    */
   async getFreePieces(req, res) {
     try {
-      const result = await this.insightsService.getFreePieces(req.userId);
+      const result = await this.insightsService.getFreePieces(req.userId, onlyOf(req.query));
       res.json({ success: true, data: result });
     } catch (error) {
       console.error('Free pieces API error:', error);

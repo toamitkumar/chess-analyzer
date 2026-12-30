@@ -103,4 +103,19 @@ async function loadResults(db, userId) {
   return entries.sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')));
 }
 
-module.exports = { loadResults, summarise, isRated };
+/**
+ * An extra condition for a query on "games g": only one time class, only one colour, or both.
+ * The class of the tournament counts, as on the Tournaments page; 'unknown' stands for none.
+ */
+async function gameFilter(db, userId, { timeClass = null, color = null } = {}) {
+  if (!timeClass && !color) return '';
+  const games = await db.all('SELECT id, tournament_id, time_class, user_color FROM games WHERE user_id = ?', [userId]);
+  const classes = new Map(timeClass ? (await loadResults(db, userId)).map(entry => [entry.id, entry.timeClass]) : []);
+  const classOfGame = game => (game.tournament_id && classes.get(game.tournament_id)) || game.time_class || 'unknown';
+  const ids = games
+    .filter(game => (!color || game.user_color === color) && (!timeClass || classOfGame(game) === timeClass))
+    .map(game => Number(game.id));
+  return ids.length ? ` AND g.id IN (${ids.join(', ')})` : ' AND 1 = 0';
+}
+
+module.exports = { loadResults, summarise, isRated, gameFilter };

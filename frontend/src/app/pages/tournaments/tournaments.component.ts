@@ -2,7 +2,6 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { firstValueFrom } from 'rxjs';
 import { LayoutComponent } from '../../components/layout/layout.component';
 import { ChessApiService, ClassReport, ResultRecord, TournamentReport } from '../../services/chess-api.service';
@@ -140,41 +139,11 @@ const PAGE_SIZE = 5;
 
             <div class="hidden md:block"><ng-container *ngTemplateOutlet="allGames"></ng-container></div>
 
-            <details *ngIf="group.months.length" class="panel fold">
-              <summary>Month by month</summary>
-            <div *ngIf="group.charts.length" class="grid gap-x-3 gap-y-6 px-4 pb-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-4">
-              <figure *ngFor="let chart of group.charts" class="min-w-0">
-                <figcaption class="text-sm font-medium">{{ chart.title }}</figcaption>
-                <div [innerHTML]="drawing(chart.svg)" style="--chart-surface: hsl(var(--card))"></div>
-              </figure>
-            </div>
-            <div class="overflow-x-auto border-t border-border" tabindex="0" role="region" [attr.aria-label]="titleOf(group.timeClass) + ', month by month'">
-              <table class="w-full text-sm tabular-nums">
-                <thead>
-                  <tr class="border-b border-border text-muted-foreground">
-                    <th scope="col" class="px-4 py-3 text-left font-medium">Month</th>
-                    <th *ngFor="let name of group.moves.games ? monthColumns : monthColumns.slice(0, 4)" scope="col" class="px-3 py-3 text-right font-medium">{{ name }}</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-border">
-                  <tr *ngFor="let m of group.months">
-                    <th scope="row" class="px-4 py-3 text-left font-medium whitespace-nowrap">{{ monthName(m.month) }}</th>
-                    <td class="px-3 py-3 text-right whitespace-nowrap font-semibold">{{ score(m.results.total) }}</td>
-                    <td class="px-3 py-3 text-right whitespace-nowrap">{{ m.results.rated.games ? m.results.rated.expected + ' / ' + m.results.rated.games : '–' }}</td>
-                    <td class="px-3 py-3 text-right">{{ m.rating ?? '–' }}</td>
-                    <td class="px-3 py-3 text-right whitespace-nowrap" [ngClass]="tone(m.ratingChange)">{{ change(m.ratingChange) }}</td>
-                    <ng-container *ngIf="group.moves.games">
-                      <td class="px-3 py-3 text-right">{{ m.moves.accuracy === null ? '–' : m.moves.accuracy + '%' }}</td>
-                      <td class="px-3 py-3 text-right">{{ m.moves.blundersPerGame ?? '–' }}</td>
-                      <td class="px-4 py-3 text-right whitespace-nowrap">{{ m.moves.games }} of {{ m.results.played }}</td>
-                    </ng-container>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            </details>
+            <a *ngIf="group.months.length" routerLink="/insights" [queryParams]="{ time: group.timeClass }"
+              class="panel flex items-center justify-between gap-4 p-4 sm:px-6 transition-colors hover:border-accent">
+              <span><span class="font-bold">Progress by month:</span> rating, score, blunders and accuracy</span><span aria-hidden="true" class="text-xl">→</span></a>
           </section>
-          <p class="text-sm text-muted-foreground">Predicted is the score the two ratings lead one to expect. A tournament counts in the month it started. With fewer than 5 games, a difference says little; the charts show such months as hollow points. Higher rated and lower rated compare the opponent with his rating at that tournament. Unrated opponents, byes and forfeits are only in the score.</p>
+          <p class="text-sm text-muted-foreground">A tournament counts in the month it started. Higher rated and lower rated compare the opponent with his rating at that tournament. Unrated opponents, byes and forfeits are only in the score.</p>
 
           <section class="space-y-2 border-t border-border pt-6">
             <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -205,7 +174,6 @@ export class TournamentsComponent implements OnInit {
     { key: 'white', label: 'White' },
     { key: 'black', label: 'Black' }
   ];
-  readonly monthColumns = ['Score', 'Predicted', 'Rating', 'Rating change', 'Accuracy', 'Blunders per game', 'With PGN'];
   readonly score = formatScore;
   readonly change = formatChange;
   readonly tone = changeTone;
@@ -228,15 +196,7 @@ export class TournamentsComponent implements OnInit {
   saving = false;
   saveError = '';
 
-  private readonly drawings = new Map<string, SafeHtml>();
-
-  constructor(private chessApi: ChessApiService, private sanitizer: DomSanitizer, private route: ActivatedRoute, private router: Router) {}
-
-  /** Our own server draws these from numbers alone (trend-chart.js); Angular would remove any SVG otherwise. */
-  drawing(svg: string): SafeHtml {
-    if (!this.drawings.has(svg)) this.drawings.set(svg, this.sanitizer.bypassSecurityTrustHtml(svg));
-    return this.drawings.get(svg)!;
-  }
+  constructor(private chessApi: ChessApiService, private route: ActivatedRoute, private router: Router) {}
 
   ngOnInit() {
     const address = this.route.snapshot.queryParamMap;

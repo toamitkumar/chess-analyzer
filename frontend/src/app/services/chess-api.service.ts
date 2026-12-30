@@ -53,14 +53,11 @@ export interface PhaseDistributionData {
   totalGames: number;
 }
 
-/** One time class; accuracy is null when no game reached the phase */
-export interface AccuracyByPhaseData {
-  timeClass: string | null;
-  games: number;
-  opening: PhaseAccuracy;
-  middlegame: PhaseAccuracy;
-  endgame: PhaseAccuracy;
-}
+/** Which games Insights looks at; what is left out means all */
+export interface GameChoice { timeClass?: string; color?: 'white' | 'black'; }
+
+/** Accuracy is null when no game reached the phase */
+export interface AccuracyByPhaseData { opening: PhaseAccuracy; middlegame: PhaseAccuracy; endgame: PhaseAccuracy; }
 export interface PhaseAccuracy { accuracy: number | null; gamesWithData: number; }
 
 export interface OpeningPerformanceData {
@@ -352,8 +349,8 @@ export class ChessApiService {
   }
 
   // Blunders API methods
-  getBlundersDashboard(): Observable<any> {
-    return this.http.get(`${this.baseUrl}/blunders/dashboard`);
+  getBlundersDashboard(only: GameChoice = {}): Observable<any> {
+    return this.http.get(`${this.baseUrl}/blunders/dashboard`, { params: { ...only } });
   }
 
   getBlundersTimeline(startDate?: string, endDate?: string): Observable<any> {
@@ -369,11 +366,10 @@ export class ChessApiService {
 
   /**
    * Get accuracy breakdown by game result (win/draw/loss)
-   * @param color Optional filter by player color
+   * @param only One time class, one colour, or both
    */
-  getAccuracyByResult(color?: 'white' | 'black'): Observable<InsightsApiResponse<AccuracyByResultData>> {
-    const params: any = {};
-    if (color) params.color = color;
+  getAccuracyByResult(only: GameChoice = {}): Observable<InsightsApiResponse<AccuracyByResultData>> {
+    const params = { ...only };
     return this.http.get<InsightsApiResponse<AccuracyByResultData>>(
       `${this.baseUrl}/insights/accuracy`,
       { params }
@@ -382,11 +378,10 @@ export class ChessApiService {
 
   /**
    * Get distribution of which game phase games typically end in
-   * @param color Optional filter by player color
+   * @param only One time class, one colour, or both
    */
-  getPhaseDistribution(color?: 'white' | 'black'): Observable<InsightsApiResponse<PhaseDistributionData>> {
-    const params: any = {};
-    if (color) params.color = color;
+  getPhaseDistribution(only: GameChoice = {}): Observable<InsightsApiResponse<PhaseDistributionData>> {
+    const params = { ...only };
     return this.http.get<InsightsApiResponse<PhaseDistributionData>>(
       `${this.baseUrl}/insights/phases`,
       { params }
@@ -394,13 +389,12 @@ export class ChessApiService {
   }
 
   /**
-   * Get accuracy by game phase, one entry per time class
-   * @param color Optional filter by player color
+   * Get accuracy by game phase
+   * @param only One time class, one colour, or both
    */
-  getAccuracyByPhase(color?: 'white' | 'black'): Observable<InsightsApiResponse<AccuracyByPhaseData[]>> {
-    const params: any = {};
-    if (color) params.color = color;
-    return this.http.get<InsightsApiResponse<AccuracyByPhaseData[]>>(
+  getAccuracyByPhase(only: GameChoice = {}): Observable<InsightsApiResponse<AccuracyByPhaseData>> {
+    const params = { ...only };
+    return this.http.get<InsightsApiResponse<AccuracyByPhaseData>>(
       `${this.baseUrl}/insights/accuracy-by-phase`,
       { params }
     );
@@ -409,11 +403,10 @@ export class ChessApiService {
   /**
    * Get performance statistics for most frequently played openings
    * @param limit Number of openings to return (default: 10)
-   * @param color Optional filter by player color
+   * @param only One time class, one colour, or both
    */
-  getOpeningPerformance(limit: number = 10, color?: 'white' | 'black'): Observable<InsightsApiResponse<OpeningPerformanceData[]>> {
-    const params: any = { limit: limit.toString() };
-    if (color) params.color = color;
+  getOpeningPerformance(limit: number = 10, only: GameChoice = {}): Observable<InsightsApiResponse<OpeningPerformanceData[]>> {
+    const params = { limit, ...only };
     return this.http.get<InsightsApiResponse<OpeningPerformanceData[]>>(
       `${this.baseUrl}/insights/openings`,
       { params }
@@ -427,18 +420,20 @@ export class ChessApiService {
   /**
    * Get tactical opportunities statistics (found vs missed forks, pins, etc.)
    */
-  getTacticalOpportunities(): Observable<InsightsApiResponse<TacticalOpportunitiesData>> {
+  getTacticalOpportunities(only: GameChoice = {}): Observable<InsightsApiResponse<TacticalOpportunitiesData>> {
     return this.http.get<InsightsApiResponse<TacticalOpportunitiesData>>(
-      `${this.baseUrl}/insights/tactics/opportunities`
+      `${this.baseUrl}/insights/tactics/opportunities`,
+      { params: { ...only } }
     );
   }
 
   /**
    * Get free pieces statistics (opponent blunders found vs missed)
    */
-  getFreePieces(): Observable<InsightsApiResponse<FreePiecesData>> {
+  getFreePieces(only: GameChoice = {}): Observable<InsightsApiResponse<FreePiecesData>> {
     return this.http.get<InsightsApiResponse<FreePiecesData>>(
-      `${this.baseUrl}/insights/tactics/free-pieces`
+      `${this.baseUrl}/insights/tactics/free-pieces`,
+      { params: { ...only } }
     );
   }
 }

@@ -13,13 +13,14 @@ The coach goes through games one by one in Lichess; what is lost is the view ove
 - `services/report.js` works out everything once. The Tournaments page shows it, and `services/coach-page.js` writes it as one HTML file.
 - **Time classes are never mixed.** Classical, rapid and blitz each have their own months and totals.
 - **Results count every round; figures from moves count games with a PGN**, and always say how many. A month without PGNs still has its results and rating.
+- The Tournaments page lists 5 tournaments at a time; the totals below them are always of all.
 - Phases of the game are on Insights (accuracy, one time class at a time) and on Blunders, not on the Tournaments page. The coach page has them, because it stands alone.
 - A tournament belongs to the month it started in, because its rating change cannot be split.
 - "Predicted" is the score expected from the two ratings, with a gap counting as 400 points at most. It makes months comparable that had opponents of different strength.
 - Findings are fixed rules with their numbers in the sentence. None is made from fewer than 5 games. They describe; they do not say why.
 - "What to work on next" (`services/next-steps.js`) names at most three topics, also by fixed rules, each with links to the positions or games behind it. The rules, in this order: at least 3 games in which he was 3 pawns ahead and did not win; one colour with at least 0.3 more blunders per game; one phase with more than half of at least 10 blunders; at least one point less than predicted against lower-rated opponents. It chooses where to look; the coach judges why. The app shows them on a page of their own, opened from Blunders and Tournaments. A blunder can be marked as studied there (`blunder_details.learned`); the next one takes its place, also on the coach page. The list itself is never stored.
 - The months are also drawn as small charts, one per measure (`services/trend-chart.js`). The server draws them once for the app and the coach page. Months keep their true distance, and a month with fewer than 5 games has a hollow point.
-- The Games page (`/games`, opened from Tournaments) lists every round in pages of 20, and can narrow them down by month, opening, colour, result, opponent's rating and name (#32). The coach page has no scripts, so it lists the games under each opening instead.
+- The Games page (`/games`) lists every round in pages of 20, and can narrow them down by month, opening, colour, result, opponent's rating and name (#32). The coach page has no scripts, so it lists the games under each opening instead.
 - Games open in Lichess or Chess.com. Lichess opens at the position before a blunder; Chess.com can only open the game.
 - The coach page has no scripts and loads nothing. It is a copy of that moment: later imports need a new download.
 - It holds names of children. It is never kept in this repository. `docs/coach-page` has a workflow for a separate private repository that publishes it on Cloudflare Pages, and only while the address asks for a login. Opponents' names can be left out.

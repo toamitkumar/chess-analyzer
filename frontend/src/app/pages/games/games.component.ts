@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { LayoutComponent } from '../../components/layout/layout.component';
+import { PagerComponent, pagesFor, pageWithin } from '../../components/pager.component';
 import { TimeClassTabsComponent } from '../../components/time-class-tabs.component';
 import { ChessApiService, ClassReport, TournamentResults } from '../../services/chess-api.service';
 import { expectsMoves, formatDates, formatMonth, periodOf } from '../tournaments/results-format';
@@ -17,7 +18,7 @@ const NO_FILTER = { opening: '', color: '', outcome: '', strength: '', opponent:
 @Component({
   selector: 'app-games',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LayoutComponent, TimeClassTabsComponent],
+  imports: [CommonModule, FormsModule, RouterModule, LayoutComponent, PagerComponent, TimeClassTabsComponent],
   template: `
     <app-layout>
       <div class="mx-auto max-w-5xl space-y-6 pb-8">
@@ -80,11 +81,7 @@ const NO_FILTER = { opening: '', color: '', outcome: '', strength: '', opponent:
                 </p>
               </li>
             </ul>
-            <nav *ngIf="pages > 1" aria-label="Pages" class="flex items-center justify-between gap-3 border-t border-border px-4 py-3 sm:px-6">
-              <button type="button" (click)="goTo(page - 1)" [disabled]="page === 1" class="button-secondary">Previous</button>
-              <span class="text-center text-sm">Page {{ page }} of {{ pages }}</span>
-              <button type="button" (click)="goTo(page + 1)" [disabled]="page === pages" class="button-secondary">Next</button>
-            </nav>
+            <app-pager label="Pages of games" [page]="page" [pages]="pages" (chosen)="goTo($event)"></app-pager>
           </section>
         </ng-container>
       </div>
@@ -120,7 +117,7 @@ export class GamesComponent implements OnInit {
     this.from = address.get('from') ?? '';
     this.to = address.get('to') ?? '';
     for (const key of Object.keys(NO_FILTER) as Array<keyof typeof NO_FILTER>) this.wanted[key] = address.get(key) ?? '';
-    return this.load(Number(address.get('page')) || 1);
+    return this.load(Number(address.get('page')));
   }
 
   async load(page = 1) {
@@ -145,7 +142,7 @@ export class GamesComponent implements OnInit {
     return this.classes.find(group => (group.timeClass ?? '') === this.timeClass) ?? this.classes[0] ?? null;
   }
 
-  get pages() { return Math.max(1, Math.ceil(this.shown.length / PAGE_SIZE)); }
+  get pages() { return pagesFor(this.shown.length, PAGE_SIZE); }
   get pageOfGames() { return this.shown.slice((this.page - 1) * PAGE_SIZE, this.page * PAGE_SIZE); }
   get filtered() { return Object.values(this.wanted).some(value => value); }
 
@@ -182,7 +179,7 @@ export class GamesComponent implements OnInit {
       (!strength || this.strengthOf(g) === strength) &&
       (!opponent || g.opponent.toLowerCase().includes(opponent)));
     this.points = this.shown.reduce((sum, g) => sum + POINTS[g.outcome!], 0);
-    this.page = Math.min(Math.max(1, Math.floor(page)), this.pages);
+    this.page = pageWithin(page, this.pages);
     const address = { time: this.current?.timeClass, from: this.from, to: this.to, ...this.wanted, page: this.page > 1 ? this.page : null };
     this.router.navigate([], {
       relativeTo: this.route, replaceUrl: true,

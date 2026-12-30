@@ -24,8 +24,8 @@ import { AuthService } from '../../services/auth.service';
               <a routerLink="/"
                  routerLinkActive="bg-primary/10 text-primary border-primary/50 shadow-glow-primary"
                  [routerLinkActiveOptions]="{exact: true}"
-                 class="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-300 text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 border border-transparent">
-                <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                 class="flex items-center gap-2 rounded-lg px-2 lg:px-3 xl:px-4 py-2 text-sm font-medium transition-all duration-300 text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 border border-transparent">
+                <svg class="hidden lg:block h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
                   <polyline points="9,22 9,12 15,12 15,22"/>
                 </svg>
@@ -33,8 +33,8 @@ import { AuthService } from '../../services/auth.service';
               </a>
               <a routerLink="/upload"
                  routerLinkActive="bg-primary/10 text-primary border-primary/50 shadow-glow-primary"
-                 class="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-300 text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 border border-transparent">
-                <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                 class="flex items-center gap-2 rounded-lg px-2 lg:px-3 xl:px-4 py-2 text-sm font-medium transition-all duration-300 text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 border border-transparent">
+                <svg class="hidden lg:block h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                   <polyline points="7,10 12,15 17,10"/>
                   <line x1="12" x2="12" y1="15" y2="3"/>
@@ -43,8 +43,8 @@ import { AuthService } from '../../services/auth.service';
               </a>
               <a routerLink="/tournaments"
                  routerLinkActive="bg-primary/10 text-primary border-primary/50 shadow-glow-primary"
-                 class="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-300 text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 border border-transparent">
-                <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                 class="flex items-center gap-2 rounded-lg px-2 lg:px-3 xl:px-4 py-2 text-sm font-medium transition-all duration-300 text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 border border-transparent">
+                <svg class="hidden lg:block h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/>
                   <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/>
                   <path d="M4 22h16"/>
@@ -54,10 +54,18 @@ import { AuthService } from '../../services/auth.service';
                 </svg>
                 Tournaments
               </a>
+              <a routerLink="/games"
+                 routerLinkActive="bg-primary/10 text-primary border-primary/50 shadow-glow-primary"
+                 class="flex items-center gap-2 rounded-lg px-2 lg:px-3 xl:px-4 py-2 text-sm font-medium transition-all duration-300 text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 border border-transparent">
+                <svg class="hidden lg:block h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>
+                </svg>
+                Games
+              </a>
               <a routerLink="/blunders"
                  routerLinkActive="bg-warning/10 text-warning border-warning/50 shadow-glow-accent"
-                 class="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-300 text-muted-foreground hover:bg-warning/5 hover:text-warning hover:border-warning/30 border border-transparent">
-                <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                 class="flex items-center gap-2 rounded-lg px-2 lg:px-3 xl:px-4 py-2 text-sm font-medium transition-all duration-300 text-muted-foreground hover:bg-warning/5 hover:text-warning hover:border-warning/30 border border-transparent">
+                <svg class="hidden lg:block h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
                   <line x1="12" y1="9" x2="12" y2="13"/>
                   <line x1="12" y1="17" x2="12.01" y2="17"/>
@@ -66,8 +74,8 @@ import { AuthService } from '../../services/auth.service';
               </a>
               <a routerLink="/insights"
                  routerLinkActive="bg-accent/10 text-accent border-accent/50 shadow-glow-accent"
-                 class="flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-300 text-muted-foreground hover:bg-accent/5 hover:text-accent hover:border-accent/30 border border-transparent">
-                <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                 class="flex items-center gap-2 rounded-lg px-2 lg:px-3 xl:px-4 py-2 text-sm font-medium transition-all duration-300 text-muted-foreground hover:bg-accent/5 hover:text-accent hover:border-accent/30 border border-transparent">
+                <svg class="hidden lg:block h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21.21 15.89A10 10 0 1 1 8 2.83"/>
                   <path d="M22 12A10 10 0 0 0 12 2v10z"/>
                 </svg>
@@ -83,7 +91,7 @@ import { AuthService } from '../../services/auth.service';
                     <div class="h-8 w-8 rounded-full bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center text-white font-bold text-sm border-2 border-primary/20">
                       {{ getUserInitials() }}
                     </div>
-                    <span class="text-muted-foreground">{{ getUserDisplayName() }}</span>
+                    <span class="hidden lg:inline text-muted-foreground">{{ getUserDisplayName() }}</span>
                     <svg class="h-4 w-4 text-muted-foreground" [class.rotate-180]="showUserMenu()" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <polyline points="6 9 12 15 18 9"></polyline>
                     </svg>

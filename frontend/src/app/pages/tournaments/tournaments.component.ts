@@ -1,20 +1,23 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { firstValueFrom } from 'rxjs';
 import { LayoutComponent } from '../../components/layout/layout.component';
 import { ChessApiService, ClassReport, ResultRecord, TournamentReport } from '../../services/chess-api.service';
+import { PagerComponent, pagesFor, pageWithin } from '../../components/pager.component';
 import { TimeClassTabsComponent } from '../../components/time-class-tabs.component';
 import { StatCardComponent } from '../../components/stat-card.component';
 import { Target, TrendingUp, TriangleAlert, Trophy } from 'lucide-angular';
 import { changeTone, formatChange, formatDates, formatMonth, formatScore, periodOf, titleOfClass } from './results-format';
 
+const PAGE_SIZE = 5;
+
 @Component({
   selector: 'app-tournaments',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LayoutComponent, StatCardComponent, TimeClassTabsComponent],
+  imports: [CommonModule, FormsModule, RouterModule, LayoutComponent, PagerComponent, StatCardComponent, TimeClassTabsComponent],
   template: `
     <app-layout>
       <div class="space-y-8 pb-8">
@@ -36,12 +39,12 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore, period
 
         <section *ngIf="data?.months?.length" class="flex flex-wrap items-end gap-x-6 gap-y-4">
             <label class="text-sm"><span class="block text-muted-foreground mb-1">From</span>
-              <select [(ngModel)]="from" (ngModelChange)="load()" class="field">
+              <select [(ngModel)]="from" (ngModelChange)="choosePeriod()" class="field">
                 <option value="">First month</option>
                 <option *ngFor="let month of data!.months" [value]="month">{{ monthName(month) }}</option>
               </select></label>
             <label class="text-sm"><span class="block text-muted-foreground mb-1">To</span>
-              <select [(ngModel)]="to" (ngModelChange)="load()" class="field">
+              <select [(ngModel)]="to" (ngModelChange)="choosePeriod()" class="field">
                 <option value="">Latest month</option>
                 <option *ngFor="let month of data!.months" [value]="month">{{ monthName(month) }}</option>
               </select></label>
@@ -50,7 +53,7 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore, period
         <p *ngIf="data?.months?.length && !data!.classes.length" class="text-sm">No tournament in this period. Choose other months.</p>
 
         <ng-container *ngIf="data?.classes?.length">
-          <app-time-class-tabs class="block" [classes]="data!.classes" [current]="current" [count]="tournamentCount" (chosen)="timeClass = $event"></app-time-class-tabs>
+          <app-time-class-tabs class="block" [classes]="data!.classes" [current]="current" [count]="tournamentCount" (chosen)="choose($event)"></app-time-class-tabs>
 
           <section *ngIf="current as group" class="space-y-6">
             <h2 class="sr-only">{{ titleOf(group.timeClass) }}</h2>
@@ -67,6 +70,13 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore, period
               </ng-template>
             </div>
 
+            <ng-template #allGames>
+              <a routerLink="/games" [queryParams]="{ time: group.timeClass, from: from || null, to: to || null }"
+                class="panel flex items-center justify-between gap-4 p-4 sm:px-6 transition-colors hover:border-accent">
+                <span><span class="font-bold">All games:</span> find them by opening, colour, result or opponent</span><span aria-hidden="true" class="text-xl">→</span></a>
+            </ng-template>
+            <div class="md:hidden"><ng-container *ngTemplateOutlet="allGames"></ng-container></div>
+
             <div *ngIf="group.findings.length" class="panel border-accent/30">
               <div class="panel-head"><h3 class="panel-title">What stands out</h3></div>
               <ul class="space-y-3 p-4 sm:p-6">
@@ -78,7 +88,7 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore, period
               class="panel flex items-center justify-between gap-4 p-4 sm:px-6 transition-colors hover:border-accent">
               <span><span class="font-bold">Work on:</span> {{ topicsOf(group) }}</span><span aria-hidden="true" class="text-xl">→</span></a>
 
-            <h3 class="panel-title">Tournaments</h3>
+            <h3 #listTop class="panel-title scroll-mt-20">Tournaments</h3>
 
             <div class="panel hidden md:block overflow-x-auto">
               <table class="w-full text-sm tabular-nums">
@@ -91,7 +101,7 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore, period
                   </tr>
                 </thead>
                 <tbody>
-                  <tr *ngFor="let t of group.tournaments" class="border-b border-border transition-colors hover:bg-muted/50">
+                  <tr *ngFor="let t of pageOf(group)" class="border-b border-border transition-colors hover:bg-muted/50">
                     <th scope="row" class="px-4 py-3 text-left font-normal max-w-xs">
                       <a [routerLink]="['/tournaments', t.id]" class="font-medium underline underline-offset-2">{{ t.name }}</a>
                       <span class="block text-muted-foreground">{{ dates(t.startDate, t.endDate) }}</span>
@@ -103,17 +113,18 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore, period
                 </tbody>
                 <tfoot *ngIf="group.tournaments.length > 1">
                   <tr class="font-semibold">
-                    <th scope="row" class="px-4 py-3 text-left">Together</th>
+                    <th scope="row" class="px-4 py-3 text-left">{{ togetherOf(group) }}</th>
                     <td *ngFor="let column of columns" class="px-3 py-3 text-right whitespace-nowrap">{{ score(group.results[column.key]) }}</td>
                     <td class="px-3 py-3 text-right whitespace-nowrap" [ngClass]="tone(changeIn(group))">{{ change(changeIn(group)) }}</td>
                     <td *ngIf="group.moves.games" class="px-4 py-3 text-right whitespace-nowrap">{{ group.results.withPgn }} of {{ group.results.played }}</td>
                   </tr>
                 </tfoot>
               </table>
+              <app-pager label="Pages of tournaments" [page]="page" [pages]="pagesOf(group)" (chosen)="goTo($event, listTop)"></app-pager>
             </div>
 
             <ul class="md:hidden space-y-3">
-              <li *ngFor="let t of group.tournaments" class="panel p-4 space-y-3">
+              <li *ngFor="let t of pageOf(group)" class="panel p-4 space-y-3">
                 <div>
                   <a [routerLink]="['/tournaments', t.id]" class="font-medium underline underline-offset-2">{{ t.name }}</a>
                   <p class="text-sm text-muted-foreground">{{ dates(t.startDate, t.endDate) }}</p>
@@ -121,14 +132,13 @@ import { changeTone, formatChange, formatDates, formatMonth, formatScore, period
                 <ng-container *ngTemplateOutlet="facts; context: { results: t.results, ratingChange: t.player?.ratingChange, withMoves: group.moves.games }"></ng-container>
               </li>
               <li *ngIf="group.tournaments.length > 1" class="panel border-foreground p-4 space-y-3">
-                <p class="font-semibold">Together</p>
+                <p class="font-semibold">{{ togetherOf(group) }}</p>
                 <ng-container *ngTemplateOutlet="facts; context: { results: group.results, ratingChange: changeIn(group), withMoves: group.moves.games }"></ng-container>
               </li>
+              <li *ngIf="pagesOf(group) > 1" class="panel"><app-pager label="Pages of tournaments" [page]="page" [pages]="pagesOf(group)" (chosen)="goTo($event, listTop)"></app-pager></li>
             </ul>
 
-            <a routerLink="/games" [queryParams]="{ time: group.timeClass, from: from || null, to: to || null }"
-              class="panel flex items-center justify-between gap-4 p-4 sm:px-6 transition-colors hover:border-accent">
-              <span><span class="font-bold">All games:</span> find them by opening, colour, result or opponent</span><span aria-hidden="true" class="text-xl">→</span></a>
+            <div class="hidden md:block"><ng-container *ngTemplateOutlet="allGames"></ng-container></div>
 
             <details *ngIf="group.months.length" class="panel fold">
               <summary>Month by month</summary>
@@ -211,6 +221,7 @@ export class TournamentsComponent implements OnInit {
   timeClass: string | null | undefined; // undefined until one is chosen
   loading = true;
   error = '';
+  page = 1;
   from = '';
   to = '';
   hideOpponents = false;
@@ -219,7 +230,7 @@ export class TournamentsComponent implements OnInit {
 
   private readonly drawings = new Map<string, SafeHtml>();
 
-  constructor(private chessApi: ChessApiService, private sanitizer: DomSanitizer) {}
+  constructor(private chessApi: ChessApiService, private sanitizer: DomSanitizer, private route: ActivatedRoute, private router: Router) {}
 
   /** Our own server draws these from numbers alone (trend-chart.js); Angular would remove any SVG otherwise. */
   drawing(svg: string): SafeHtml {
@@ -228,7 +239,47 @@ export class TournamentsComponent implements OnInit {
   }
 
   ngOnInit() {
+    const address = this.route.snapshot.queryParamMap;
+    this.timeClass = address.get('time') ?? undefined;
+    this.from = address.get('from') ?? '';
+    this.to = address.get('to') ?? '';
+    this.page = Number(address.get('page'));
     return this.load();
+  }
+
+  choose(timeClass: string | null) {
+    this.timeClass = timeClass;
+    this.page = 1;
+    this.keepInAddress();
+  }
+
+  choosePeriod() {
+    this.page = 1;
+    this.keepInAddress();
+    return this.load();
+  }
+
+  goTo(page: number, listTop: HTMLElement) {
+    this.page = page;
+    this.keepInAddress();
+    // The last page can be shorter, which would leave the reader below the list
+    listTop.scrollIntoView();
+  }
+
+  pagesOf(group: ClassReport) { return pagesFor(group.tournaments.length, PAGE_SIZE); }
+
+  pageOf(group: ClassReport) { return group.tournaments.slice((this.page - 1) * PAGE_SIZE, this.page * PAGE_SIZE); }
+
+  /** The totals are of all tournaments, also of those on other pages */
+  togetherOf(group: ClassReport) { return this.pagesOf(group) > 1 ? `All ${group.tournaments.length} together` : 'Together'; }
+
+  /** So that Back returns to the same tournaments */
+  private keepInAddress() {
+    const address = { time: this.timeClass, from: this.from, to: this.to, page: this.page > 1 ? this.page : null };
+    this.router.navigate([], {
+      relativeTo: this.route, replaceUrl: true,
+      queryParams: Object.fromEntries(Object.entries(address).filter(([, value]) => value))
+    });
   }
 
   async load() {
@@ -237,7 +288,10 @@ export class TournamentsComponent implements OnInit {
     try {
       const data = await firstValueFrom(this.chessApi.getTournamentReport(period));
       // An answer for a period that has been changed since is of no use
-      if (JSON.stringify(period) === JSON.stringify(this.period())) this.data = data;
+      if (JSON.stringify(period) === JSON.stringify(this.period())) {
+        this.data = data;
+        this.page = pageWithin(this.page, this.current ? this.pagesOf(this.current) : 1);
+      }
     } catch {
       this.error = 'The tournaments could not be loaded. Reload the page to try again.';
     }

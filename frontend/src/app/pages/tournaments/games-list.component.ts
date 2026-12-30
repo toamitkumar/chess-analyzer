@@ -13,27 +13,27 @@ const POINTS = { win: 1, draw: 0.5, loss: 0 };
   standalone: true,
   imports: [CommonModule, FormsModule],
   template: `
-    <details class="rounded-xl border border-border bg-card p-4">
-      <summary class="cursor-pointer font-semibold">Find games</summary>
+    <details class="panel p-4 sm:px-6">
+      <summary class="cursor-pointer py-1 text-lg font-bold">Find games</summary>
       <div class="flex flex-wrap items-end gap-3 mt-4 text-sm">
         <label><span class="block text-muted-foreground mb-1">Opening</span>
-          <select [(ngModel)]="opening" (ngModelChange)="filter()" class="max-w-full rounded-md border border-border bg-background px-3 py-2">
+          <select [(ngModel)]="opening" (ngModelChange)="filter()" class="field max-w-full">
             <option value="">All</option><option *ngFor="let name of openings" [value]="name">{{ name }}</option>
           </select></label>
         <label><span class="block text-muted-foreground mb-1">Colour</span>
-          <select [(ngModel)]="color" (ngModelChange)="filter()" class="rounded-md border border-border bg-background px-3 py-2">
+          <select [(ngModel)]="color" (ngModelChange)="filter()" class="field">
             <option value="">Both</option><option value="white">White</option><option value="black">Black</option>
           </select></label>
         <label><span class="block text-muted-foreground mb-1">Result</span>
-          <select [(ngModel)]="outcome" (ngModelChange)="filter()" class="rounded-md border border-border bg-background px-3 py-2">
+          <select [(ngModel)]="outcome" (ngModelChange)="filter()" class="field">
             <option value="">All</option><option value="win">Won</option><option value="draw">Draw</option><option value="loss">Lost</option>
           </select></label>
         <label><span class="block text-muted-foreground mb-1">Opponent's rating</span>
-          <select [(ngModel)]="strength" (ngModelChange)="filter()" class="rounded-md border border-border bg-background px-3 py-2">
+          <select [(ngModel)]="strength" (ngModelChange)="filter()" class="field">
             <option value="">All</option><option value="higher">Same or higher</option><option value="lower">Lower</option>
           </select></label>
         <label><span class="block text-muted-foreground mb-1">Opponent's name</span>
-          <input type="search" [(ngModel)]="opponent" (ngModelChange)="filter()" class="rounded-md border border-border bg-background px-3 py-2"></label>
+          <input type="search" [(ngModel)]="opponent" (ngModelChange)="filter()" class="field"></label>
       </div>
       <p class="mt-4 text-sm font-medium" role="status">{{ shown.length ? points + ' from ' + shown.length + (shown.length === 1 ? ' round' : ' rounds') : 'No game fits. Set a filter back to All.' }}</p>
       <ul class="mt-2 divide-y divide-border text-sm">

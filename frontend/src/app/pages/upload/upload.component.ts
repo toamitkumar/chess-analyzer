@@ -8,9 +8,9 @@ import { TournamentImportComponent } from './tournament-import.component';
   imports: [LayoutComponent, TournamentImportComponent],
   template: `
     <app-layout>
-      <div class="mx-auto max-w-4xl space-y-6 pb-8">
+      <div class="mx-auto max-w-5xl space-y-6 pb-8">
         <div>
-          <h1 class="text-3xl sm:text-4xl font-bold tracking-tight mb-2">Import a tournament</h1>
+          <h1 class="page-title">Import a tournament</h1>
           <p class="text-sm sm:text-base text-muted-foreground">The chess-results link gives the rounds, opponents, ratings and results. You add the moves.</p>
         </div>
 

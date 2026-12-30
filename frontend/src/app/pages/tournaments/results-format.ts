@@ -14,6 +14,8 @@ export const formatScore = (record: ResultRecord) => (record.games ? `${record.s
 export const formatChange = (change: number | null | undefined) =>
   change === null || change === undefined ? '–' : `${change > 0 ? '+' : change < 0 ? '−' : ''}${Math.abs(change)}`;
 
+export const changeTone = (change: number | null | undefined) => (!change ? '' : change > 0 ? 'text-green-700' : 'text-red-700');
+
 /** 2026.06 as June 2026 */
 export function formatMonth(month: string): string {
   const [year, number] = month.split('.').map(Number);

@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { formatDates } from '../tournaments/results-format';
 import { ChessApiService, Color, ImportCheck, ImportJob, ImportRound } from '../../services/chess-api.service';
 
 const POLL_MS = 2000;
@@ -13,97 +14,123 @@ const TYPING_MS = 500;
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule],
   template: `
-    <form (ngSubmit)="load()" class="rounded-xl border border-border bg-card text-card-foreground p-4 sm:p-6 space-y-3">
-      <label for="tournamentLink" class="text-sm font-semibold">chess-results link of the player</label>
+    <form (ngSubmit)="load()" class="panel p-4 sm:p-6 space-y-3">
+      <label for="tournamentLink" class="font-semibold">chess-results link of the player</label>
       <div class="flex flex-col sm:flex-row gap-3">
         <input id="tournamentLink" name="link" [(ngModel)]="link" (ngModelChange)="reset()" [disabled]="busy"
-          placeholder="https://chess-results.com/tnr1234567.aspx?art=9&snr=20" autocomplete="off"
-          class="w-full h-11 rounded-md border border-input bg-background px-3 text-base" />
-        <button type="submit" [disabled]="busy || !link.trim()"
-          class="h-11 px-6 shrink-0 rounded-md border border-primary text-primary font-semibold disabled:opacity-50">
+          placeholder="https://chess-results.com/tnr1234567.aspx?art=9&snr=20" autocomplete="off" class="field w-full" />
+        <button type="submit" [disabled]="busy || !link.trim()" class="shrink-0" [ngClass]="tournament ? 'button-secondary' : 'button-primary'">
           {{ loading ? 'Reading…' : 'Show rounds' }}
         </button>
       </div>
     </form>
 
-    <p *ngIf="error" role="alert" class="rounded-md border border-destructive p-4 text-sm text-foreground">{{ error }}</p>
+    <p *ngIf="error" role="alert" class="alert-error">{{ error }}</p>
 
-    <section *ngIf="tournament as t" class="rounded-xl border border-border bg-card text-card-foreground p-4 sm:p-6 space-y-4">
-      <div class="space-y-1">
-        <h2 class="text-xl font-bold">{{ t.name }}</h2>
+    <div *ngIf="loading" role="status" class="panel p-6 space-y-4 animate-pulse">
+      <span class="sr-only">Reading the tournament</span>
+      <div class="h-6 w-2/3 rounded bg-muted"></div>
+      <div *ngFor="let line of [1, 2, 3, 4]" class="h-12 rounded bg-muted/60"></div>
+    </div>
+
+    <section *ngIf="!tournament && !loading" class="panel">
+      <div class="panel-head"><h2 class="panel-title">How it works</h2></div>
+      <ol class="p-4 sm:p-6 space-y-4">
+        <li *ngFor="let step of steps; index as i" class="flex items-start gap-4">
+          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground font-bold">{{ i + 1 }}</span>
+          <span class="pt-1">{{ step }}</span>
+        </li>
+      </ol>
+    </section>
+
+    <section *ngIf="tournament as t" class="panel">
+      <div class="panel-head space-y-1">
+        <h2 class="panel-title">{{ t.name }}</h2>
         <p class="text-sm text-muted-foreground">
-          {{ t.player.name }}<ng-container *ngIf="t.player.rating"> ({{ t.player.rating }})</ng-container><ng-container *ngIf="t.player.points !== null">, {{ t.player.points }} points from {{ t.rounds.length }} rounds</ng-container><ng-container *ngIf="t.startDate">, {{ t.startDate }}</ng-container>
+          {{ playerName(t) }}<ng-container *ngIf="t.player.rating"> ({{ t.player.rating }})</ng-container><ng-container *ngIf="t.player.points !== null">, {{ t.player.points }} points from {{ t.rounds.length }} rounds</ng-container><ng-container *ngIf="t.startDate">, {{ dates(t.startDate, t.endDate) }}</ng-container><ng-container *ngIf="t.timeControl">, {{ t.timeControl }}<ng-container *ngIf="t.timeClass"> {{ t.timeClass }}</ng-container></ng-container>
         </p>
-        <p class="text-sm text-muted-foreground">
-          <ng-container *ngIf="t.timeControl; else noTime">{{ t.timeControl }}<ng-container *ngIf="t.timeClass">, {{ t.timeClass }}</ng-container></ng-container>
-          <ng-template #noTime>chess-results shows no time control, so the one in each PGN is used.</ng-template>
-        </p>
-        <p *ngIf="t.notice" role="status" class="rounded-md border border-border bg-muted p-3 text-sm">{{ t.notice }}</p>
+        <p *ngIf="!t.timeControl" class="text-sm text-muted-foreground">chess-results shows no time control, so the one in each PGN is used.</p>
+        <p *ngIf="t.notice" role="status" class="rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">{{ t.notice }}</p>
       </div>
 
-      <div class="space-y-2">
-        <label class="inline-flex items-center h-11 px-6 rounded-md border border-primary text-primary font-semibold cursor-pointer focus-within:ring-2 focus-within:ring-ring"
-          [class.opacity-50]="busy">
-          Add PGN files
+      <div class="p-4 sm:p-6 space-y-4">
+        <label (dragover)="dragOver($event)" (dragleave)="dragging = false" (drop)="drop($event)"
+          class="flex flex-col items-center gap-1 rounded-xl border-2 border-dashed p-5 text-center transition-colors focus-within:ring-2 focus-within:ring-ring"
+          [ngClass]="[dragging ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50', busy ? 'opacity-50' : 'cursor-pointer']">
+          <span class="font-semibold">Drop PGN files here, or click to choose</span>
+          <span class="text-sm text-muted-foreground">Each game goes to the round of its opponent. Rounds without a PGN still count in the results.</span>
           <input type="file" accept=".pgn,.txt" multiple class="sr-only" [disabled]="busy" (change)="addFiles($event)" />
         </label>
-        <p class="text-sm text-muted-foreground">Each game goes to the round of its opponent. You can also paste one game next to its round. Rounds without a PGN still count in the results.</p>
-        <p *ngIf="t.unplaced.length" role="alert" class="text-sm">No round found for: {{ t.unplaced.join('; ') }}. Paste {{ t.unplaced.length === 1 ? 'it' : 'them' }} next to the right round.</p>
-      </div>
+        <p *ngIf="t.unplaced.length" role="alert" class="rounded-md border border-warning/50 bg-warning/10 p-3 text-sm">No round found for: {{ t.unplaced.join('; ') }}. Paste {{ t.unplaced.length === 1 ? 'it' : 'them' }} next to the right round.</p>
 
-      <ul class="divide-y divide-border">
-        <li *ngFor="let r of t.rounds; trackBy: trackRound" class="py-4 space-y-2">
-          <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <p class="font-semibold">{{ r.round }}. {{ r.opponent }}<span *ngIf="r.played" class="font-normal text-muted-foreground"> ({{ r.opponentRating ?? 'no rating' }})</span></p>
-            <p class="text-sm" [class.font-semibold]="needsAttention(r)">{{ statusOf(r) }}</p>
+        <ul class="divide-y divide-border">
+          <li *ngFor="let r of t.rounds; trackBy: trackRound" class="py-3 space-y-2">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div class="min-w-0 basis-full md:basis-0 md:flex-1">
+                <p class="font-semibold">{{ r.round }}. {{ r.opponent }}<span *ngIf="r.played" class="font-normal text-muted-foreground"> ({{ r.opponentRating ?? 'no rating' }})</span></p>
+                <p *ngIf="r.played" class="text-sm text-muted-foreground">
+                  {{ r.outcome ? outcomes[r.outcome] : 'No result yet' }}<ng-container *ngIf="r.date">, {{ dates(r.date) }}</ng-container><ng-container *ngIf="r.movesCount">, {{ r.movesCount }} moves</ng-container>
+                </p>
+              </div>
+              <ng-container *ngIf="r.played">
+                <select [name]="'color' + r.round" [attr.aria-label]="'Colour played in round ' + r.round" [ngModel]="colorOf(r)" (ngModelChange)="choose(r.round, $event)" [disabled]="syncing"
+                  [class.border-warning]="needsColor(r)" class="field">
+                  <option value="" disabled>Colour played</option>
+                  <option value="white">White</option>
+                  <option value="black">Black</option>
+                </select>
+                <button type="button" (click)="open[r.round] = !open[r.round]" [attr.aria-expanded]="!!open[r.round]" [attr.aria-controls]="'pgn' + r.round"
+                  class="h-11 text-sm underline underline-offset-2 md:w-28 text-left">{{ open[r.round] ? 'Hide PGN' : games[r.round] ? 'Show PGN' : r.gameId ? 'Replace PGN' : 'Paste PGN' }}</button>
+              </ng-container>
+              <span class="md:w-44 md:text-right"><span class="badge" [ngClass]="toneOf(r)">{{ statusOf(r) }}</span></span>
+            </div>
+
+            <ul *ngIf="r.errors.length || r.warnings.length" class="list-disc pl-5 text-sm">
+              <li *ngFor="let problem of r.errors" class="font-semibold">{{ problem }}</li>
+              <li *ngFor="let warning of r.warnings">{{ warning }}</li>
+            </ul>
+            <textarea *ngIf="r.played && open[r.round]" [id]="'pgn' + r.round" [attr.aria-label]="'PGN of round ' + r.round" [ngModel]="games[r.round]" (ngModelChange)="paste(r.round, $event)" [disabled]="syncing"
+              rows="5" spellcheck="false" class="w-full rounded-md border border-input bg-background p-3 text-base font-mono"></textarea>
+            <p *ngIf="r.links && !r.errors.length" class="flex flex-wrap gap-4 text-sm">
+              <a [href]="r.links!.lichess" target="_blank" rel="noopener" class="underline underline-offset-2">Open in Lichess</a>
+              <a [href]="r.links!.chessCom" target="_blank" rel="noopener" class="underline underline-offset-2">Open in Chess.com</a>
+            </p>
+          </li>
+        </ul>
+
+        <div *ngIf="job as j" aria-live="polite" class="space-y-2">
+          <div *ngIf="j.status === 'running'" class="h-3 rounded-full bg-muted overflow-hidden">
+            <div class="h-full rounded-full bg-success transition-all" [style.width.%]="j.total ? 100 * j.done / j.total : 0"></div>
           </div>
-          <p *ngIf="r.played" class="text-sm text-muted-foreground">
-            {{ r.outcome ?? 'no result yet' }}<ng-container *ngIf="r.date">, {{ r.date }}</ng-container><ng-container *ngIf="r.movesCount">, {{ r.movesCount }} moves</ng-container>
-          </p>
-
-          <ul *ngIf="r.errors.length || r.warnings.length" class="list-disc pl-5 text-sm">
-            <li *ngFor="let problem of r.errors" class="font-semibold">{{ problem }}</li>
-            <li *ngFor="let warning of r.warnings">{{ warning }}</li>
-          </ul>
-          <label *ngIf="r.played" class="flex items-center gap-3 text-sm">
-            <span [class.font-semibold]="needsColor(r)">His colour</span>
-            <select [name]="'color' + r.round" [ngModel]="colorOf(r)" (ngModelChange)="choose(r.round, $event)" [disabled]="syncing"
-              [class.border-foreground]="needsColor(r)" class="h-11 rounded-md border border-input bg-background px-3 text-base">
-              <option value="" disabled>Choose</option>
-              <option value="white">White</option>
-              <option value="black">Black</option>
-            </select>
-          </label>
-
-          <details *ngIf="r.played" class="text-sm">
-            <summary class="cursor-pointer py-1 underline underline-offset-2">{{ games[r.round] ? 'Show or change the PGN' : 'Paste the PGN' }}</summary>
-            <textarea [attr.aria-label]="'PGN of round ' + r.round" [ngModel]="games[r.round]" (ngModelChange)="paste(r.round, $event)" [disabled]="syncing"
-              rows="5" spellcheck="false" class="mt-2 w-full rounded-md border border-input bg-background p-3 text-base font-mono"></textarea>
-          </details>
-          <p *ngIf="r.links && !r.errors.length" class="flex flex-wrap gap-4 text-sm">
-            <a [href]="r.links!.lichess" target="_blank" rel="noopener" class="underline underline-offset-2">Open in Lichess</a>
-            <a [href]="r.links!.chessCom" target="_blank" rel="noopener" class="underline underline-offset-2">Open in Chess.com</a>
-          </p>
-        </li>
-      </ul>
-
-      <div *ngIf="job as j" aria-live="polite" class="space-y-2">
-        <div *ngIf="j.status === 'running'" class="h-2 rounded-full bg-muted overflow-hidden">
-          <div class="h-full bg-primary" [style.width.%]="j.total ? 100 * j.done / j.total : 0"></div>
+          <p class="text-sm font-semibold">{{ summaryOf(j) }}</p>
+          <a *ngIf="j.status === 'done'" routerLink="/tournaments" class="button-primary">Open tournaments</a>
         </div>
-        <p class="text-sm font-semibold">{{ summaryOf(j) }}</p>
-        <a *ngIf="j.status === 'done'" routerLink="/tournaments" class="text-sm underline underline-offset-2">Open tournaments</a>
-      </div>
 
-      <button *ngIf="job?.status !== 'done'" type="button" (click)="start()" [disabled]="busy || !hasResults(t)"
-        class="h-11 px-6 rounded-md bg-primary text-primary-foreground font-semibold disabled:opacity-50">
-        {{ syncing ? 'Importing…' : t.ready ? 'Import results and ' + t.ready + (t.ready === 1 ? ' game' : ' games') : 'Import results only' }}
-      </button>
+        <ng-container *ngIf="job?.status !== 'done'">
+          <div *ngIf="nothingNew(t) && !syncing; else importButton" class="flex flex-wrap items-center gap-3">
+            <p class="basis-full text-sm font-semibold" role="status">Every game of this tournament is already imported.</p>
+            <a routerLink="/tournaments" class="button-primary">Open tournaments</a>
+            <button type="button" (click)="start()" [disabled]="busy || !hasResults(t)" class="button-secondary">Update results</button>
+          </div>
+          <ng-template #importButton>
+            <button type="button" (click)="start()" [disabled]="busy || !hasResults(t)" class="button-primary">{{ importLabel(t) }}</button>
+          </ng-template>
+        </ng-container>
+      </div>
     </section>
   `
 })
 export class TournamentImportComponent implements OnInit, OnDestroy {
+  readonly steps = [
+    'Paste the link of the player\'s own page on chess-results.com.',
+    'Add the PGN files you have. Each game is matched to its round.',
+    'Import. Stockfish checks the moves, and the Tournaments page shows the figures.'
+  ];
+  readonly outcomes = { win: 'Won', draw: 'Draw', loss: 'Lost' };
+  readonly dates = formatDates;
   link = '';
+  open: Record<number, boolean> = {};
+  dragging = false;
   games: Record<number, string> = {};
   colors: Record<number, Color> = {};
   tournament: ImportCheck | null = null;
@@ -144,6 +171,7 @@ export class TournamentImportComponent implements OnInit, OnDestroy {
     this.job = null;
     this.games = {};
     this.colors = {};
+    this.open = {};
     this.error = '';
   }
 
@@ -158,8 +186,24 @@ export class TournamentImportComponent implements OnInit, OnDestroy {
 
   async addFiles(event: Event) {
     const input = event.target as HTMLInputElement;
-    const texts = await Promise.all(Array.from(input.files ?? []).map(file => file.text()));
+    const files = Array.from(input.files ?? []);
     input.value = '';
+    await this.read(files);
+  }
+
+  dragOver(event: DragEvent) {
+    event.preventDefault();
+    this.dragging = !this.busy;
+  }
+
+  async drop(event: DragEvent) {
+    event.preventDefault(); // or the browser would leave the page to show the file
+    this.dragging = false;
+    if (!this.busy) await this.read(Array.from(event.dataTransfer?.files ?? []));
+  }
+
+  private async read(files: File[]) {
+    const texts = await Promise.all(files.map(file => file.text()));
     if (texts.length) await this.check(texts.join('\n\n'));
   }
 
@@ -227,7 +271,27 @@ export class TournamentImportComponent implements OnInit, OnDestroy {
 
   hasResults(tournament: ImportCheck) { return tournament.rounds.some(round => round.outcome); }
 
-  needsAttention(round: ImportRound) { return Boolean(this.needsColor(round) || round.errors.length); }
+  /** chess-results ends some names with a comma */
+  playerName(tournament: ImportCheck) { return tournament.player.name.replace(/[,\s]+$/, ''); }
+
+  /** Every game is stored as it is shown here, so an import could only refresh the results. */
+  nothingNew(tournament: ImportCheck) {
+    const played = tournament.rounds.filter(round => round.played);
+    return played.length > 0 && !Object.keys(this.colors).length && played.every(round => round.unchanged || (round.gameId && !round.text));
+  }
+
+  importLabel(tournament: ImportCheck): string {
+    if (this.syncing) return 'Importing…';
+    const count = tournament.rounds.filter(round => round.ready && !round.unchanged).length;
+    return count ? `Import results and ${count} ${count === 1 ? 'game' : 'games'}` : 'Import results only';
+  }
+
+  toneOf(round: ImportRound): string {
+    const status = this.statusOf(round);
+    if (status.startsWith('Failed') || status === 'Not ready') return 'badge-bad';
+    if (['Choose the colour', 'Will be updated', 'Analysing…'].includes(status)) return 'badge-warn';
+    return ['Ready', 'Already imported', 'Imported', 'Updated', 'Unchanged'].includes(status) ? 'badge-good' : '';
+  }
 
   statusOf(round: ImportRound): string {
     const game = this.job?.games.find(g => g.round === round.round);

@@ -51,6 +51,14 @@ test('points left against lower-rated opponents: losses first, wins never', () =
 
 describe('charts', () => {
   const month = (name, rating, games, blundersPerGame) => ({ month: name, rating, results: { rated: { games, score: 3, expected: 2.5 } }, moves: { games, blundersPerGame, accuracy: games ? 90 : null } });
+  test('month names never overlap, the first and last stay, and every value is in a tooltip', () => {
+    const [rating] = trendCharts(['2026.12', '2026.11', '2026.09', '2026.06', '2026.05'].map((name, i) => month(name, 1600 + i, 9, 1)));
+    const names = [...rating.svg.matchAll(/<text x="(\d+)"[^>]*font-size="13"[^>]*>([^<]+)</g)].map(([, x, name]) => ({ x: Number(x), name }));
+    expect(names.map(({ name }) => name)).toEqual(['May ’26', 'Sep ’26', 'Dec ’26']);
+    names.slice(1).forEach(({ x }, i) => expect(x - names[i].x).toBeGreaterThanOrEqual(52));
+    expect(rating.svg.match(/<title>/g)).toHaveLength(5);
+  });
+
   test('a chart needs two months; a month without PGNs is left out where moves are needed', () => {
     expect(trendCharts([month('2026.06', 1500, 6, 1)])).toEqual([]);
     const charts = trendCharts([month('2026.09', 1490, 6, 0.5), month('2026.07', 1480, 0, null), month('2026.06', 1500, 4, 1)]);

@@ -8,6 +8,7 @@
 const { getDatabase } = require('../../models/database');
 const BlunderService = require('../../services/BlunderService');
 const { gameFilter } = require('../../services/results');
+const { linkBefore } = require('../../services/report');
 
 class BlunderController {
   constructor() {
@@ -347,14 +348,15 @@ class BlunderController {
 
       const filter = await gameFilter(database, req.userId, { timeClass: req.query.timeClass, color: req.query.color });
 
-      // Get all blunders with game info (only actual blunders by the authenticated user, not mistakes or inaccuracies)
-      const allBlunders = await database.all(`
-        SELECT bd.*, g.white_player, g.black_player, g.date, g.event, g.user_color
+      // His blunders and mistakes, newest game first. The figures count only the blunders.
+      const errors = await database.all(`
+        SELECT bd.*, g.white_player, g.black_player, g.date, g.event, g.user_color, g.pgn_content
         FROM blunder_details bd
         JOIN games g ON bd.game_id = g.id
-        WHERE g.user_id = ? AND bd.player_color = g.user_color AND bd.is_blunder = TRUE${filter}
-        ORDER BY g.date DESC, bd.id DESC
+        WHERE g.user_id = ? AND bd.player_color = g.user_color AND (bd.is_blunder = TRUE OR bd.is_mistake = TRUE)${filter}
+        ORDER BY g.date DESC, g.id DESC, bd.move_number
       `, [req.userId]);
+      const allBlunders = errors.filter(b => !b.is_mistake);
 
       // Calculate overview statistics
       const totalBlunders = allBlunders.length;
@@ -362,9 +364,11 @@ class BlunderController {
         ? Math.round(allBlunders.reduce((sum, b) => sum + b.centipawn_loss, 0) / totalBlunders)
         : 0;
 
+      // By winning chance: centipawns are cut off at 500, and count as much in a game that is already lost
+      const chanceLost = b => b.win_probability_before - b.win_probability_after;
       const mostCostly = allBlunders.length > 0
-      ? allBlunders.reduce((max, b) => b.centipawn_loss > max.centipawn_loss ? b : max)
-      : null;
+        ? allBlunders.reduce((max, b) => chanceLost(b) > chanceLost(max) ? b : max)
+        : null;
 
       const trend = await this.getBlunderService().getMonthlyTrend(req.userId, filter);
 
@@ -487,38 +491,26 @@ class BlunderController {
         .sort((a, b) => b.priority - a.priority)
         .slice(0, 3);
 
-      // Recent blunders (last 20)
-      // Determine opponent based on user_color from games table
-      const recentBlundersWithColor = await Promise.all(
-        allBlunders.slice(0, 20).map(async b => {
-          const game = await database.get('SELECT user_color FROM games WHERE id = ?', [b.game_id]);
-          const opponent = game?.user_color === 'white' ? b.black_player : b.white_player;
-          return {
-            id: b.id,
-            gameId: b.game_id,
-            moveNumber: b.move_number,
-            phase: b.phase,
-            theme: b.tactical_theme,
-            playerMove: b.player_move,
-            bestMove: b.best_move,
-            centipawnLoss: b.centipawn_loss,
-            date: b.date,
-            opponent,
-            event: b.event,
-            learned: b.learned
-          };
-        })
-      );
+      const describe = b => ({
+        id: b.id,
+        kind: b.is_mistake ? 'mistake' : 'blunder',
+        moveNumber: Math.ceil(b.move_number / 2), // stored in half-moves
+        link: linkBefore(b.pgn_content, b.user_color, b.move_number),
+        phase: b.phase,
+        playerMove: b.player_move,
+        bestMove: b.best_move,
+        chanceBefore: b.win_probability_before,
+        chanceAfter: b.win_probability_after,
+        date: b.date,
+        opponent: b.user_color === 'white' ? b.black_player : b.white_player,
+        event: b.event
+      });
 
       res.json({
         overview: {
           totalBlunders,
           avgCentipawnLoss,
-          mostCostlyBlunder: mostCostly ? {
-            gameId: mostCostly.game_id,
-            moveNumber: mostCostly.move_number,
-            loss: mostCostly.centipawn_loss
-          } : null,
+          mostCostlyBlunder: mostCostly ? describe(mostCostly) : null,
           trend
         },
         byPhase: phaseStats,
@@ -533,7 +525,7 @@ class BlunderController {
           masteredThemes,
           recommendations: unlearnedThemes
         },
-        recentBlunders: recentBlundersWithColor
+        moves: errors.map(describe)
       });
     } catch (error) {
       console.error('[BLUNDER CONTROLLER] Dashboard error:', error);

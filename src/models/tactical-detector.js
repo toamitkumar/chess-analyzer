@@ -205,6 +205,24 @@ class TacticalDetector {
   }
 
   /**
+   * Lichess's rule for a move that allows a forced mate or gives one up (lila, Advice.scala).
+   * How bad it is depends on whether the game was already lost, or is still won.
+   * @param {number} before - Evaluation before the move, from the mover's side
+   * @param {number} after - Evaluation after it, from the mover's side
+   * @returns {string|null} null when the move does neither
+   */
+  static judgeMate(before, after) {
+    const mates = evaluation => AnalysisConfig.isMateEvaluation(evaluation) && evaluation > 0;
+    const isMated = evaluation => AnalysisConfig.isMateEvaluation(evaluation) && evaluation < 0;
+    const { DECIDED_BY_MATE, NEARLY_DECIDED_BY_MATE } = AnalysisConfig.CLASSIFICATION;
+    const byLead = lead => lead > DECIDED_BY_MATE ? 'inaccuracy' : lead > NEARLY_DECIDED_BY_MATE ? 'mistake' : 'blunder';
+
+    if (mates(before) && !mates(after)) return isMated(after) ? 'blunder' : byLead(after);
+    if (isMated(after) && !isMated(before)) return byLead(-before);
+    return null;
+  }
+
+  /**
    * Combine tactical analysis with win-probability classification
    * Returns the most severe classification
    * 
@@ -215,22 +233,16 @@ class TacticalDetector {
    */
   static classifyMoveWithTactics(moveAccuracy, tacticalAnalysis, evalBefore, evalAfter, cpLoss = 0, winProbBefore = null, winProbAfter = null) {
     // ADR 006 Phase 2: CRITICAL - Mate detection
-    // If the position after the move is a forced mate against the mover, it's ALWAYS a blunder
-    // evalAfter is from mover's perspective, so negative mate = mate against mover
-    // Unless that mate was already there before the move: then nothing was lost by it
     const alreadyMated = AnalysisConfig.isMateEvaluation(evalBefore) && evalBefore < 0;
-    if (alreadyMated) return null;
-    if (AnalysisConfig.isMateEvaluation(evalAfter) && evalAfter < 0) {
-      // As on Lichess: a game that was already lost is not lost again
-      if (evalBefore < -AnalysisConfig.CLASSIFICATION.LOST_BEFORE_MATE) {
-        return { classification: 'inaccuracy', reason: 'mate_detection', details: 'Forced mate in a lost position', moveAccuracy, winProbDrop: 0 };
-      }
+    if (alreadyMated) return null; // nothing was lost by this move
+    const mate = this.judgeMate(evalBefore, evalAfter);
+    if (mate) {
       return {
-        classification: 'blunder',
+        classification: mate,
         reason: 'mate_detection',
-        details: `Moving into forced mate (eval: ${evalAfter})`,
+        details: evalAfter < 0 ? `Moving into forced mate (eval: ${evalAfter})` : 'Gave up a forced mate',
         moveAccuracy,
-        winProbDrop: 100 // Maximum drop
+        winProbDrop: Math.max(0, WinProbability.cpToWinProbability(evalBefore) - WinProbability.cpToWinProbability(evalAfter))
       };
     }
 

@@ -4,18 +4,33 @@ import { RouterModule } from '@angular/router';
 import { HttpClientModule } from '@angular/common/http';
 import { LayoutComponent } from '../../components/layout/layout.component';
 import { ChessApiService, NextStep } from '../../services/chess-api.service';
+import { PagerComponent, pagesFor, pageWithin } from '../../components/pager.component';
 import { StatCardComponent } from '../../components/stat-card.component';
 import { AlertTriangle, BarChart, TrendingDown, CheckCircle } from 'lucide-angular';
+
+const PAGE_SIZE = 10;
+
+/** A blunder or a mistake; the chances are his winning chances in percent */
+interface ErrorMove {
+  id: number;
+  kind: 'blunder' | 'mistake';
+  moveNumber: number;
+  link: string | null;
+  phase: string;
+  playerMove: string;
+  bestMove: string;
+  chanceBefore: number;
+  chanceAfter: number;
+  date: string;
+  opponent: string;
+  event: string;
+}
 
 interface DashboardData {
   overview: {
     totalBlunders: number;
     avgCentipawnLoss: number;
-    mostCostlyBlunder: {
-      gameId: number;
-      moveNumber: number;
-      loss: number;
-    } | null;
+    mostCostlyBlunder: ErrorMove | null;
     trend: {
       lastMonth: number;
       lastMonthName: string;
@@ -64,26 +79,13 @@ interface DashboardData {
       reason: string;
     }>;
   };
-  recentBlunders: Array<{
-    id: number;
-    gameId: number;
-    moveNumber: number;
-    phase: string;
-    theme: string;
-    playerMove: string;
-    bestMove: string;
-    centipawnLoss: number;
-    date: string;
-    opponent: string;
-    event: string;
-    learned: boolean;
-  }>;
+  moves: ErrorMove[];
 }
 
 @Component({
   selector: 'app-blunders',
   standalone: true,
-  imports: [CommonModule, RouterModule, HttpClientModule, LayoutComponent, StatCardComponent],
+  imports: [CommonModule, RouterModule, HttpClientModule, LayoutComponent, PagerComponent, StatCardComponent],
   styles: [`
     .tooltip-wrapper {
       position: relative;
@@ -217,12 +219,11 @@ interface DashboardData {
             </div>
 
             <a *ngIf="dashboardData.overview.mostCostlyBlunder"
-               [routerLink]="['/games', dashboardData.overview.mostCostlyBlunder.gameId]"
-               [queryParams]="{move: dashboardData.overview.mostCostlyBlunder.moveNumber}"
+               [attr.href]="dashboardData.overview.mostCostlyBlunder.link" target="_blank" rel="noopener"
                class="block group transform transition-all duration-300 sm:hover:scale-105 sm:hover:-translate-y-1">
               <app-stat-card
                 title="Worst Blunder"
-                [value]="dashboardData.overview.mostCostlyBlunder.loss"
+                [value]="chances(dashboardData.overview.mostCostlyBlunder)"
                 [icon]="TrendingDown"
                 [subtitle]="getWorstBlunderSubtitle()"
                 variant="destructive">
@@ -385,40 +386,39 @@ interface DashboardData {
             </div>
           </div>
 
-          <!-- Recent Blunders -->
-          <div class="rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-2xl hover:shadow-glow-accent hover:border-accent/50 transition-all duration-500 backdrop-blur-sm overflow-hidden animate-slide-up" style="animation-delay: 0.3s;">
+          <!-- Blunders and mistakes -->
+          <section #listTop class="scroll-mt-24 rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-2xl backdrop-blur-sm overflow-hidden animate-slide-up" style="animation-delay: 0.3s;">
             <div class="p-4 sm:p-6 bg-gradient-to-br from-accent/5 to-transparent">
-              <h3 class="text-lg sm:text-xl font-bold text-gradient mb-4">Recent Blunders</h3>
+              <h3 class="text-lg sm:text-xl font-bold text-gradient">Blunders and mistakes</h3>
+              <p class="mt-1 mb-4 text-sm text-muted-foreground">
+                Newest game first. The labels follow the Lichess rule: a blunder costs at least 15 points of winning chance, a mistake at least 10; moves that allow or give up a forced mate have their own rule. Chess.com uses another rule and may label some moves differently.
+              </p>
               <div class="space-y-2 sm:space-y-3">
-                <div *ngFor="let blunder of dashboardData.recentBlunders.slice(0, 10)"
-                     class="flex flex-col sm:flex-row items-start sm:items-center justify-between p-3 sm:p-4 rounded-xl border-2 border-border/30 bg-card/50 hover:bg-card hover:border-primary/50 hover:shadow-lg transition-all duration-300 cursor-pointer"
-                     [routerLink]="['/games', blunder.gameId]"
-                     [queryParams]="{move: blunder.moveNumber}">
+                <a *ngFor="let move of pageOfMoves"
+                     class="flex flex-col sm:flex-row items-start sm:items-center justify-between p-3 sm:p-4 rounded-xl border-2 border-border/30 bg-card/50 hover:bg-card hover:border-primary/50 hover:shadow-lg transition-all duration-300"
+                     [attr.href]="move.link" target="_blank" rel="noopener">
                   <div class="flex-1 w-full sm:w-auto">
                     <div class="flex flex-wrap items-center gap-2 mb-2">
-                      <span class="inline-flex items-center rounded-full px-3 py-1 text-xs font-bold capitalize shadow-md"
-                            [class]="getPhaseClass(blunder.phase)">
-                        {{ blunder.phase }}
-                      </span>
-                      <span class="text-sm font-bold text-foreground">Move {{ blunder.moveNumber }}</span>
-                      <span class="text-xs text-muted-foreground font-medium">vs {{ blunder.opponent }}</span>
+                      <span class="badge capitalize" [class.badge-bad]="move.kind === 'blunder'">{{ move.kind }}</span>
+                      <span class="text-sm font-bold text-foreground">Move {{ move.moveNumber }}</span>
+                      <span class="text-xs text-muted-foreground font-medium">vs {{ move.opponent }}, {{ move.phase }}</span>
                     </div>
                     <div class="text-xs text-muted-foreground font-medium bg-muted/30 rounded-lg p-2">
-                      <span class="font-semibold text-destructive">Played:</span> {{ blunder.playerMove }} 
-                      <span class="mx-1">|</span> 
-                      <span class="font-semibold text-success">Best:</span> {{ blunder.bestMove }}
+                      <span class="font-semibold text-destructive">Played:</span> {{ move.playerMove }}
+                      <span class="mx-1">|</span>
+                      <span class="font-semibold text-success">Best:</span> {{ move.bestMove }}
                     </div>
                   </div>
-                  <div class="text-left sm:text-right mt-2 sm:mt-0 flex sm:flex-col items-center sm:items-end gap-2 sm:gap-1">
-                    <div [class]="getSeverityClass(blunder.centipawnLoss)" class="font-bold text-base sm:text-lg">
-                      -{{ blunder.centipawnLoss }} CP
-                    </div>
-                    <div class="text-xs text-muted-foreground font-medium">{{ formatDate(blunder.date) }}</div>
+                  <div class="text-left sm:text-right mt-2 sm:mt-0 sm:ml-4 flex flex-wrap sm:flex-col items-center sm:items-end gap-2 sm:gap-1">
+                    <div class="font-bold text-base sm:text-lg"><span class="text-xs font-medium text-muted-foreground">Winning chance </span>{{ chances(move) }}</div>
+                    <div class="text-xs text-muted-foreground font-medium">{{ formatDate(move.date) }}</div>
+                    <span *ngIf="move.link" class="text-xs underline underline-offset-2">Open in Lichess</span>
                   </div>
-                </div>
+                </a>
               </div>
             </div>
-          </div>
+            <app-pager label="Pages of blunders and mistakes" [page]="page" [pages]="pages" (chosen)="goTo($event, listTop)"></app-pager>
+          </section>
 
         </div>
       </div>
@@ -427,6 +427,7 @@ interface DashboardData {
 })
 export class BlundersComponent implements OnInit {
   dashboardData: DashboardData | null = null;
+  page = 1;
   loading = true;
   error: string | null = null;
   Math = Math;
@@ -520,11 +521,23 @@ export class BlundersComponent implements OnInit {
     return `Per game: ${trend.lastMonth} in ${name(trend.lastMonthName)}, ${trend.previousMonth} in ${name(trend.previousMonthName)}`;
   }
 
+  get pages() { return pagesFor(this.dashboardData?.moves.length ?? 0, PAGE_SIZE); }
+  get pageOfMoves() { return this.dashboardData?.moves.slice((this.page - 1) * PAGE_SIZE, this.page * PAGE_SIZE) ?? []; }
+
+  goTo(page: number, listTop: HTMLElement) {
+    this.page = pageWithin(page, this.pages);
+    listTop.scrollIntoView();
+  }
+
+  /** His winning chance before and after the move */
+  chances(move: ErrorMove): string {
+    return `${Math.round(move.chanceBefore)}% to ${Math.round(move.chanceAfter)}%`;
+  }
+
   getWorstBlunderSubtitle(): string {
-    if (!this.dashboardData || !this.dashboardData.overview.mostCostlyBlunder) {
-      return 'No data';
-    }
-    return `Move ${this.dashboardData.overview.mostCostlyBlunder.moveNumber} →`;
+    const move = this.dashboardData?.overview.mostCostlyBlunder;
+    if (!move) return 'No data';
+    return `Winning chance after move ${move.moveNumber}, ${move.playerMove}, vs ${move.opponent}${move.link ? '. Open in Lichess' : ''}`;
   }
 
   getLearningProgressSubtitle(): string {
@@ -554,15 +567,6 @@ export class BlundersComponent implements OnInit {
     if (cpLoss >= 300) return 'text-orange-600 font-medium';
     if (cpLoss >= 150) return 'text-yellow-600';
     return 'text-muted-foreground';
-  }
-
-  getPhaseClass(phase: string): string {
-    const classes = {
-      'opening': 'bg-blue-100 text-blue-800',
-      'middlegame': 'bg-purple-100 text-purple-800',
-      'endgame': 'bg-green-100 text-green-800'
-    };
-    return classes[phase as keyof typeof classes] || 'bg-gray-100 text-gray-800';
   }
 
   toggleTooltip(event: Event): void {

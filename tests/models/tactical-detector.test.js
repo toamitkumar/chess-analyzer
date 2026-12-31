@@ -335,8 +335,14 @@ describe('TacticalDetector', () => {
       test('only a game that was not lost yet can be lost by allowing mate; a won game stays won', () => {
         const none = { isTacticalBlunder: false };
         expect(TacticalDetector.classifyMoveWithTactics(50, none, -1200, -10000, 500).classification).toBe('inaccuracy');
-        expect(TacticalDetector.classifyMoveWithTactics(50, none, -807, -10000, 500).classification).toBe('blunder');
+        expect(TacticalDetector.classifyMoveWithTactics(50, none, -807, -10000, 500).classification).toBe('mistake');
+        expect(TacticalDetector.classifyMoveWithTactics(50, none, -700, -10000, 500).classification).toBe('blunder');
         expect(TacticalDetector.classifyMoveWithTactics(99, none, 1200, 850, 350)).toBeNull();
+      });
+
+      test('giving up a forced mate is judged by what is left, as on Lichess', () => {
+        const judge = after => TacticalDetector.classifyMoveWithTactics(90, { isTacticalBlunder: false }, 10000, after, 500)?.classification;
+        expect([1000, 999, 701, 700, 0, -10000, 10000].map(judge)).toEqual(['inaccuracy', 'mistake', 'mistake', 'blunder', 'blunder', 'blunder', undefined]);
       });
 
       test('a move is no blunder when the forced mate was already there', () => {

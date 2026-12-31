@@ -468,9 +468,32 @@ describe('BlunderController', () => {
             unlearnedCount: 1,
             totalCount: 2
           }),
-          recentBlunders: expect.any(Array)
+          moves: expect.any(Array)
         })
       );
+    });
+
+    it('should list blunders and mistakes with a Lichess link, and count only the blunders', async () => {
+      const pgn = '1. e4 e5 2. Nf3 d6 3. d4 *';
+      const row = { phase: 'opening', date: '2026.01.01', event: 'Test Open', white_player: 'Player, A', black_player: 'Player, B', is_blunder: 1, is_mistake: 0 };
+      mockDb.all.mockResolvedValue([
+        { ...row, id: 1, game_id: 7, move_number: 4, user_color: 'black', pgn_content: pgn, player_move: 'd6', win_probability_before: 60, win_probability_after: 30, centipawn_loss: 300 },
+        { ...row, id: 2, game_id: 8, move_number: 5, user_color: 'white', pgn_content: pgn, player_move: 'd4', win_probability_before: 4.4, win_probability_after: 0, centipawn_loss: 500 },
+        { ...row, id: 3, game_id: 9, move_number: 5, user_color: 'white', pgn_content: 'not a game', player_move: 'd4', win_probability_before: 90, win_probability_after: 40, centipawn_loss: 200, is_blunder: 0, is_mistake: 1 }
+      ]);
+
+      await blunderController.getDashboard(mockReq, mockRes);
+
+      const { moves, overview, learningProgress } = mockRes.json.mock.calls[0][0];
+      const game = 'https://lichess.org/analysis/pgn/e4_e5_Nf3_d6_d4';
+      expect(moves.map(m => [m.moveNumber, m.kind, m.opponent, m.chanceBefore, m.chanceAfter, m.link])).toEqual([
+        [2, 'blunder', 'Player, A', 60, 30, `${game}?color=black#3`],
+        [3, 'blunder', 'Player, B', 4.4, 0, `${game}?color=white#4`],
+        [3, 'mistake', 'Player, B', 90, 40, null]
+      ]);
+      expect([overview.totalBlunders, learningProgress.totalCount]).toEqual([2, 2]);
+      // the most winning chance lost, not the most centipawns
+      expect(overview.mostCostlyBlunder).toMatchObject({ id: 1, moveNumber: 2, playerMove: 'd6', opponent: 'Player, A' });
     });
 
     it('should handle empty blunders list', async () => {

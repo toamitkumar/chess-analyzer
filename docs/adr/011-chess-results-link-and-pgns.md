@@ -19,8 +19,9 @@ After the tournament, paste the player's chess-results.com link and add the PGNs
 - `assignGames` gives each game to the round of its opponent. `checkRoundPgn` then checks it.
 - If the PGN and chess-results disagree on the colour, the user must choose. Every round has a White/Black choice, filled in when the colour is known; the user's choice always wins and is remembered. If the moves are already stored, changing the colour analyses them again without pasting the PGN. Nothing is guessed, because the colour decides whose mistakes are counted.
 - A game is identified by tournament and round. Importing again updates it; new moves or another colour mean a new analysis.
+- The time class comes from the word on chess-results (Standard, Rapid, Blitz). If the time control is 60 minutes or more, counted as base time plus 60 increments, the event is classical whatever the word says.
 - `moves_hash` is written last. A game without it was interrupted and is redone.
-- Games of this tournament from the old upload have no round. The import finds the round by the opponent and keeps the stored game and its analysis; a game that fits no round is named on the screen. This needs the stored tournament to have the same name as on chess-results.
+- Games of this tournament from the old upload have no round. The import finds the round by the opponent and keeps the stored game. It makes the analysis again, because nothing says which version made the old one; a game that fits no round is named on the screen. This needs the stored tournament to have the same name as on chess-results.
 - `tournaments.chess_results` keeps every round as shown there, also rounds without a PGN. A tournament can be imported with the link alone.
 - `services/results.js` adds up results from every round. Accuracy, blunders and openings use only the rounds with a PGN, and the screens say how many that are.
 
@@ -36,7 +37,7 @@ Some events are not on chess-results. For these events only, the facts come from
 - Such an event has no `chess_results`. Its games are its rounds, so a bye or a missing PGN is not counted. The screens show the label "From PGNs".
 - A game that is already in another tournament is not imported again.
 - One table holds one event. The screen shows a warning when the files name different events, or when a time control does not agree. New files start a new table when no game in the table is left to import.
-- When the link is available later, the import moves the games to the rounds on chess-results and keeps their analysis. From then on, the facts of chess-results count. The import finds the event by its name, by the button on the tournament page, or by its opponents and dates. The screen shows this before the import.
+- When the link is available later, the import moves the games to the rounds on chess-results. It keeps their analysis, unless an older version of the app made it. From then on, the facts of chess-results count. The import finds the event by its name, by the button on the tournament page, or by its opponents and dates. The screen shows this before the import.
 
 ## Consequences
 

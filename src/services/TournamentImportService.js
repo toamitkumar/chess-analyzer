@@ -357,7 +357,11 @@ class TournamentImportService {
       ? await this.database.get('SELECT * FROM games WHERE user_id = ? AND id = ?', [userId, round.storedId])
       : await this.database.get('SELECT * FROM games WHERE user_id = ? AND tournament_id = ? AND round = ?', [userId, tournament.id, String(round.round)]);
     const isNew = !stored;
-    if (!stored) stored = await this.findEarlierImport(round, userId);
+    if (!stored) {
+      stored = await this.findEarlierImport(round, userId);
+      // It waits without a round. With one, its old figures count until the new analysis is stored.
+      if (stored) await this.saveDetails(stored.id, round, tournament, stored.moves_hash);
+    }
 
     if (stored && stored.moves_hash === round.movesHash) {
       if (stored.pgn_content === round.pgn && stored.round === String(round.round)) return { action: 'unchanged', gameId: stored.id };
@@ -400,7 +404,7 @@ class TournamentImportService {
     return fullAnalysis;
   }
 
-  /** A game entered through the old upload pages: the same moves. */
+  /** A game from the old upload pages or from an event that had no link: the same moves. */
   async findEarlierImport(round, userId) {
     const candidates = await this.database.all('SELECT * FROM games WHERE user_id = ? AND round IS NULL', [userId]);
     for (const game of candidates) {
@@ -410,10 +414,7 @@ class TournamentImportService {
       } catch {
         continue;
       }
-      if (chess.history().join(' ') !== round.moves.join(' ')) continue;
-      const { count } = await this.database.get('SELECT COUNT(*) AS count FROM analysis WHERE game_id = ?', [game.id]);
-      const complete = Number(count) === round.moves.length && game.user_color === round.color;
-      return { ...game, moves_hash: complete ? round.movesHash : null };
+      if (chess.history().join(' ') === round.moves.join(' ')) return game;
     }
     return null;
   }

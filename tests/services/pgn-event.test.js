@@ -191,6 +191,17 @@ describe('an event without a chess-results link', () => {
     expect((await check()).errors).toEqual([expect.stringMatching(/chess-results link/)]);
   });
 
+  test('a link that comes later does not make an old analysis look new', async () => {
+    await add();
+    const before = await games();
+    await db.run("UPDATE games SET moves_hash = 'made by an older version' WHERE user_id = ?", [userId]);
+    expect(await run({ link: LINK, userId })).toEqual(['imported', 'imported']);
+    expect(calls).toBe(4);
+    expect((await games()).map(game => game.id)).toEqual(before.map(game => game.id));
+    expect(await run({ link: LINK, text: before.map(game => game.pgn_content).join('\n\n'), userId })).toEqual(['unchanged', 'unchanged']);
+    expect(calls).toBe(4);
+  });
+
   test('an event without a link does not hide the rating of its month', async () => {
     const { buildReport } = require('../../src/services/report');
     pages.name = 'Another Open 2026';

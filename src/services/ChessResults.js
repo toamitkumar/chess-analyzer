@@ -119,7 +119,8 @@ function parsePlayerPage(html) {
   const timeText = timeLabel ? values[timeLabel] : null;
   const [minutes, seconds] = (timeText?.match(/\d+/g) || []).map(Number);
   const timeControl = minutes ? `${minutes}+${seconds || 0}` : null;
-  const speed = timeLabel?.match(/\((\w+)\)/)?.[1];
+  // Organisers also choose "Rapid" for 90+30. An hour or more is classical, whatever the word says.
+  const speed = timeClassOf(timeControl) === 'classical' ? 'classical' : timeLabel?.match(/\((\w+)\)/)?.[1];
   const [start, end] = (values.Date?.match(/\d{4}\/\d{2}\/\d{2}/g) || []).map(date => date.replace(/\//g, '.'));
 
   return {

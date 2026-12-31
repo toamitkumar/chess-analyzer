@@ -206,7 +206,7 @@ export interface MoveFigures { games: number; accuracy: number | null; blundersP
 
 /** A position or game to look at. Only a blunder has an id, and can be marked as studied. */
 export interface StepItem { id?: number; date: string | null; round: number; link: string; text: string; }
-export interface NextStep { title: string; why: string; items: StepItem[]; studied?: StepItem[]; }
+export interface NextStep { title: string; why: string; advice?: string; practice?: { text: string; link: string }; items: StepItem[]; studied?: StepItem[]; }
 
 export interface AnalysedGame {
   opening: string | null;

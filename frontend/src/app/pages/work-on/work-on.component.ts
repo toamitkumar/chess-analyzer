@@ -31,6 +31,8 @@ import { formatDates, titleOfClass } from '../tournaments/results-format';
             <div class="panel-head">
               <h2 class="panel-title">{{ i + 1 }}. {{ step.title }}</h2>
               <p>{{ step.why }}</p>
+              <p *ngIf="step.advice" class="mt-1 flex flex-wrap items-baseline gap-x-2"><strong class="font-semibold">{{ step.advice }}</strong>
+                <a *ngIf="step.practice as practice" [href]="practice.link" target="_blank" rel="noopener" class="py-1 underline underline-offset-2">{{ practice.text }}</a></p>
             </div>
             <p *ngIf="!step.items.length" class="px-4 py-4 sm:px-6 font-medium">All examples studied. New ones come with the next import.</p>
             <ul class="divide-y divide-border px-4 sm:px-6">

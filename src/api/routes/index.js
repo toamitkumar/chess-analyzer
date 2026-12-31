@@ -20,8 +20,6 @@ const rateLimit = require('express-rate-limit');
 const UploadController = require('../controllers/upload.controller');
 const TournamentImportController = require('../controllers/tournament-import.controller');
 // TODO: Add other routes as they're created
-// const puzzleRoutes = require('./puzzle.routes');
-// const learningPathRoutes = require('./learningPath.routes');
 
 /**
  * Configure all API routes
@@ -81,8 +79,6 @@ function configureRoutes(middleware = {}) {
   }
 
   // TODO: Mount other routes
-  // router.use('/puzzles', puzzleRoutes);
-  // router.use('/learning-path', learningPathRoutes);
 
   // Special route for tournament-folders (doesn't fit the pattern)
   const tournamentController = require('../controllers/tournament.controller');

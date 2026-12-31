@@ -1,7 +1,11 @@
 # ADR 010: Lichess Puzzle Integration - API-First Hybrid Architecture
 
 ## Status
-**Complete** (All Phases Implemented)
+**Withdrawn on 2026-12-31.** The app has no puzzles and no learning path.
+
+The puzzle index was empty, so the two pages showed only zeros. No other page used the code. The pages, their API, the import scripts and their tests are removed. The tables of migrations 012 to 015 stay in the database and are not used. "What to work on" gives the advice (ADR 013).
+
+The text below describes the state before this date.
 
 ## Context
 Users need personalized chess training based on their actual blunders. The Lichess puzzle database (3M+ puzzles) provides an ideal training resource, but storing the full 2GB dataset would consume 40% of Railway.app's 5GB PostgreSQL limit.

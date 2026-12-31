@@ -216,8 +216,8 @@ describe('Learning Path API Endpoints', () => {
     test('should return learning path with blunder-based recommendations', async () => {
       // Insert test game first (required for foreign key)
       await db.run(`
-        INSERT INTO games (id, white_player, black_player, result, date, event, pgn_file_path)
-        VALUES (1, 'TestPlayer', 'Opponent', '1-0', '2024-01-01', 'Test Event', 'test.pgn')
+        INSERT INTO games (id, white_player, black_player, result, date, event, pgn_file_path, user_color)
+        VALUES (1, 'TestPlayer', 'Opponent', '1-0', '2024-01-01', 'Test Event', 'test.pgn', 'black')
       `);
 
       // Insert test blunder with correct schema
@@ -225,10 +225,10 @@ describe('Learning Path API Endpoints', () => {
         INSERT INTO blunder_details (
           game_id, move_number, fen, phase, player_move, best_move,
           evaluation_before, evaluation_after, centipawn_loss,
-          tactical_theme, is_blunder
+          tactical_theme, is_blunder, player_color
         ) VALUES (
           1, 10, 'test_fen', 'middlegame', 'e4', 'd4',
-          0.5, -1.5, 200, 'fork', 1
+          0.5, -1.5, 200, 'fork', 1, 'black'
         )
       `);
 
@@ -414,8 +414,8 @@ describe('Learning Path API Endpoints', () => {
     test('should show theme mastery with blunders', async () => {
       // Insert test game first (required for foreign key)
       await db.run(`
-        INSERT INTO games (id, white_player, black_player, result, date, event, pgn_file_path)
-        VALUES (1, 'TestPlayer', 'Opponent', '1-0', '2024-01-01', 'Test Event', 'test.pgn')
+        INSERT INTO games (id, white_player, black_player, result, date, event, pgn_file_path, user_color)
+        VALUES (1, 'TestPlayer', 'Opponent', '1-0', '2024-01-01', 'Test Event', 'test.pgn', 'black')
       `);
 
       // Insert test blunders with correct schema
@@ -423,10 +423,10 @@ describe('Learning Path API Endpoints', () => {
         INSERT INTO blunder_details (
           game_id, move_number, fen, phase, player_move, best_move,
           evaluation_before, evaluation_after, centipawn_loss,
-          tactical_theme, is_blunder
+          tactical_theme, is_blunder, player_color
         ) VALUES (
           1, 10, 'test_fen', 'middlegame', 'e4', 'd4',
-          0.5, -1.5, 200, 'fork', 1
+          0.5, -1.5, 200, 'fork', 1, 'black'
         )
       `);
 

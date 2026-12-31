@@ -9,11 +9,11 @@ describe('LearningPathGenerator', () => {
   let tracker;
 
   // Helper function to insert test game and blunder
-  async function insertTestBlunder(theme = 'fork', gameId = 1) {
+  async function insertTestBlunder(theme = 'fork', gameId = 1, color = 'black') {
     // Insert game first
     await db.run(`
-      INSERT OR IGNORE INTO games (id, white_player, black_player, result, date, event, pgn_file_path)
-      VALUES (?, 'TestPlayer', 'Opponent', '1-0', '2024-01-01', 'Test Event', 'test.pgn')
+      INSERT OR IGNORE INTO games (id, white_player, black_player, result, date, event, pgn_file_path, user_color)
+      VALUES (?, 'TestPlayer', 'Opponent', '1-0', '2024-01-01', 'Test Event', 'test.pgn', 'black')
     `, [gameId]);
 
     // Insert blunder
@@ -21,12 +21,12 @@ describe('LearningPathGenerator', () => {
       INSERT INTO blunder_details (
         game_id, move_number, fen, phase, player_move, best_move,
         evaluation_before, evaluation_after, centipawn_loss,
-        tactical_theme, is_blunder
+        tactical_theme, is_blunder, player_color
       ) VALUES (
         ?, 10, 'test_fen', 'middlegame', 'e4', 'd4',
-        0.5, -1.5, 200, ?, 1
+        0.5, -1.5, 200, ?, 1, ?
       )
-    `, [gameId, theme]);
+    `, [gameId, theme, color]);
   }
 
   beforeAll(async () => {
@@ -70,6 +70,13 @@ describe('LearningPathGenerator', () => {
   });
 
   describe('generateRecommendations', () => {
+    test('counts the blunders of the player, not of the opponent or of another user', async () => {
+      await insertTestBlunder('lost_material');
+      await insertTestBlunder('allowed_mate', 1, 'white');
+      expect(await generator.getBlunderThemeFrequency()).toEqual([{ tactical_theme: 'lost_material', count: 1 }]);
+      expect(await new LearningPathGenerator(db, 'someone-else').getBlunderThemeFrequency()).toEqual([]);
+    });
+
     test('should return empty array for new user with no blunders', async () => {
       const recommendations = await generator.generateRecommendations();
       expect(Array.isArray(recommendations)).toBe(true);

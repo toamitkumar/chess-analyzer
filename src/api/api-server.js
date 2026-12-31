@@ -11,6 +11,7 @@ const { getDatabase } = require('../models/database');
 const { getFileStorage } = require('../models/file-storage');
 const { getTournamentManager } = require('../models/tournament-manager');
 const { getTournamentAnalyzer } = require('../models/tournament-analyzer');
+const { getLichessThemes } = require('../models/theme-mapper');
 const { API_CONFIG } = require('../config/app-config');
 const { checkAccessCode } = require('../middleware/access-code');
 const { requireAuth } = require('../middleware/supabase-auth');
@@ -256,7 +257,7 @@ app.get('/api/puzzles/blunder/:blunderId', async (req, res) => {
 
     // Get blunder from database
     const blunder = await database.get(`
-      SELECT id, fen, tactical_theme, position_type
+      SELECT id, fen, tactical_theme
       FROM blunder_details
       WHERE id = ?
     `, [blunderId]);
@@ -265,13 +266,10 @@ app.get('/api/puzzles/blunder/:blunderId', async (req, res) => {
       return res.status(404).json({ error: 'Blunder not found' });
     }
 
-    // Parse themes from tactical_theme and position_type
+    // Puzzle themes that fit the cause of the blunder
     const themes = [];
     if (blunder.tactical_theme) {
-      themes.push(...blunder.tactical_theme.split(',').map(t => t.trim()));
-    }
-    if (blunder.position_type) {
-      themes.push(blunder.position_type);
+      themes.push(...getLichessThemes(blunder.tactical_theme));
     }
 
     // Find matching puzzles
@@ -345,13 +343,10 @@ app.post('/api/puzzles/link', async (req, res) => {
       return res.status(404).json({ error: 'Blunder not found' });
     }
 
-    // Parse themes from tactical_theme and position_type
+    // Puzzle themes that fit the cause of the blunder
     const themes = [];
     if (blunder.tactical_theme) {
-      themes.push(...blunder.tactical_theme.split(',').map(t => t.trim()));
-    }
-    if (blunder.position_type) {
-      themes.push(blunder.position_type);
+      themes.push(...getLichessThemes(blunder.tactical_theme));
     }
 
     // Find matching puzzles

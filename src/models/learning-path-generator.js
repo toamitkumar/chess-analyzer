@@ -10,7 +10,7 @@
  * - Adaptive difficulty progression
  */
 
-const { mapToLichessTheme } = require('../config/theme-mapping');
+const { getLichessThemes } = require('./theme-mapper');
 
 class LearningPathGenerator {
   constructor(database, userId = 'default_user') {
@@ -60,7 +60,7 @@ class LearningPathGenerator {
 
       // Step 3: Calculate priority scores
       const priorities = blunderThemes.map(theme => ({
-        theme: mapToLichessTheme(theme.tactical_theme),
+        theme: getLichessThemes(theme.tactical_theme)[0] || theme.tactical_theme,
         frequency: theme.count,
         mastery: themeMastery[theme.tactical_theme] || 0,
         priority: this.calculatePriority(theme.count, themeMastery[theme.tactical_theme] || 0)
@@ -105,12 +105,14 @@ class LearningPathGenerator {
     try {
       const themes = await this.db.all(`
         SELECT tactical_theme, COUNT(*) as count
-        FROM blunder_details
-        WHERE tactical_theme IS NOT NULL
-        AND is_blunder = 1
+        FROM blunder_details bd
+        JOIN games g ON g.id = bd.game_id
+        WHERE g.user_id = ? AND bd.player_color = g.user_color
+        AND bd.tactical_theme IS NOT NULL
+        AND bd.is_blunder = TRUE
         GROUP BY tactical_theme
         ORDER BY count DESC
-      `);
+      `, [this.userId]);
 
       return themes;
     } catch (error) {

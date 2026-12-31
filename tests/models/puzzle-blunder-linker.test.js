@@ -28,7 +28,7 @@ describe('PuzzleBlunderLinker', () => {
     });
 
     it('calls db for each matching blunder theme', async () => {
-      const puzzles = [{ id: 'puzzle1', themes: 'hangingPiece' }]; // maps to bad_piece_placement, hanging_piece, wrong_capture
+      const puzzles = [{ id: 'puzzle1', themes: 'hangingPiece' }]; // fits lost_material and missed_material
       
       await linkPuzzlesToBlunders(mockDb, puzzles, 'user1');
       
@@ -46,14 +46,14 @@ describe('PuzzleBlunderLinker', () => {
     });
 
     it('passes correct parameters to db query', async () => {
-      const puzzles = [{ id: 'puzzle1', themes: 'advantage' }]; // maps to positional_error
+      const puzzles = [{ id: 'puzzle1', themes: 'advantage' }]; // maps to no_clear_cause
       
       await linkPuzzlesToBlunders(mockDb, puzzles, 'user123');
       
       const call = mockDb.run.mock.calls[0];
       expect(call[1]).toContain('puzzle1');
       expect(call[1]).toContain('user123');
-      expect(call[1]).toContain('positional_error');
+      expect(call[1]).toContain('no_clear_cause');
     });
   });
 

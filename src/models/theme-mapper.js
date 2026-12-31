@@ -2,20 +2,13 @@
  * Maps between internal blunder themes and Lichess puzzle themes
  */
 
+// The causes of src/models/blunder-cause.js; the first theme fits best
 const BLUNDER_TO_LICHESS = {
-  'bad_piece_placement': ['hangingPiece', 'trappedPiece', 'exposedKing'],
-  'king_safety': ['kingsideAttack', 'queensideAttack', 'attackingF2F7', 'exposedKing', 'backRankMate'],
-  'positional_error': ['advantage', 'crushing', 'middlegame', 'endgame'],
-  'wrong_capture': ['hangingPiece', 'capturingDefender', 'intermezzo'],
-  'missed_tactic': ['fork', 'pin', 'skewer', 'discoveredAttack', 'doubleCheck'],
-  'hanging_piece': ['hangingPiece', 'trappedPiece'],
-  'fork': ['fork', 'doubleBishopMate', 'knightEndgame'],
-  'pin': ['pin', 'absolutePin'],
-  'skewer': ['skewer'],
-  'back_rank': ['backRankMate', 'mateIn1', 'mateIn2'],
-  'discovered_attack': ['discoveredAttack', 'doubleCheck'],
-  'overloaded_piece': ['overloading', 'deflection'],
-  'trapped_piece': ['trappedPiece', 'attraction']
+  allowed_mate: ['defensiveMove', 'mate'],
+  gave_up_mate: ['mate', 'mateIn2', 'mateIn3'],
+  lost_material: ['hangingPiece', 'defensiveMove', 'trappedPiece'],
+  missed_material: ['fork', 'pin', 'skewer', 'discoveredAttack', 'hangingPiece'],
+  no_clear_cause: ['advantage', 'quietMove']
 };
 
 // Reverse mapping: Lichess theme -> blunder themes

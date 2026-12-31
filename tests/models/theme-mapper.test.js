@@ -8,9 +8,9 @@ const {
 describe('ThemeMapper', () => {
   describe('getLichessThemes', () => {
     it('returns Lichess themes for known blunder theme', () => {
-      const themes = getLichessThemes('king_safety');
-      expect(themes).toContain('kingsideAttack');
-      expect(themes).toContain('backRankMate');
+      const themes = getLichessThemes('gave_up_mate');
+      expect(themes).toContain('mate');
+      expect(themes).toContain('mateIn2');
     });
 
     it('returns empty array for unknown theme', () => {
@@ -21,8 +21,8 @@ describe('ThemeMapper', () => {
   describe('getBlunderThemes', () => {
     it('returns blunder themes for known Lichess theme', () => {
       const themes = getBlunderThemes('hangingPiece');
-      expect(themes).toContain('bad_piece_placement');
-      expect(themes).toContain('hanging_piece');
+      expect(themes).toContain('lost_material');
+      expect(themes).toContain('missed_material');
     });
 
     it('returns empty array for unknown theme', () => {
@@ -32,15 +32,15 @@ describe('ThemeMapper', () => {
 
   describe('themesMatch', () => {
     it('returns true when puzzle theme matches blunder theme', () => {
-      expect(themesMatch('advantage middlegame short', 'positional_error')).toBe(true);
+      expect(themesMatch('advantage middlegame short', 'no_clear_cause')).toBe(true);
     });
 
-    it('returns true for hangingPiece matching bad_piece_placement', () => {
-      expect(themesMatch('hangingPiece endgame', 'bad_piece_placement')).toBe(true);
+    it('returns true for hangingPiece matching lost_material', () => {
+      expect(themesMatch('hangingPiece endgame', 'lost_material')).toBe(true);
     });
 
     it('returns false when no themes match', () => {
-      expect(themesMatch('fork pin', 'king_safety')).toBe(false);
+      expect(themesMatch('fork pin', 'gave_up_mate')).toBe(false);
     });
 
     it('returns false for unknown blunder theme', () => {
@@ -51,8 +51,8 @@ describe('ThemeMapper', () => {
   describe('getMatchingBlunderThemes', () => {
     it('returns all matching blunder themes for puzzle', () => {
       const matches = getMatchingBlunderThemes('hangingPiece advantage');
-      expect(matches).toContain('bad_piece_placement');
-      expect(matches).toContain('positional_error');
+      expect(matches).toContain('lost_material');
+      expect(matches).toContain('no_clear_cause');
     });
 
     it('returns empty array when no matches', () => {

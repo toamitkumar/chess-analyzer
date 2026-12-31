@@ -438,10 +438,8 @@ class BlunderController {
       const patternMap = {};
       allBlunders.forEach(b => {
         const key = `${b.tactical_theme || 'unknown'}_${b.phase}`;
-        const description = `${b.tactical_theme || 'Unknown'} in ${b.phase}`;
         if (!patternMap[key]) {
           patternMap[key] = {
-            description,
             phase: b.phase,
             theme: b.tactical_theme || 'unknown',
             occurrences: 0,
@@ -458,7 +456,6 @@ class BlunderController {
 
       const topPatterns = Object.values(patternMap)
         .map(p => ({
-          description: p.description,
           occurrences: p.occurrences,
           avgLoss: Math.round(p.totalLoss / p.occurrences),
           phase: p.phase,
@@ -497,6 +494,7 @@ class BlunderController {
         moveNumber: Math.ceil(b.move_number / 2), // stored in half-moves
         link: linkBefore(b.pgn_content, b.user_color, b.move_number),
         phase: b.phase,
+        cause: b.tactical_theme,
         playerMove: b.player_move,
         bestMove: b.best_move,
         chanceBefore: b.win_probability_before,

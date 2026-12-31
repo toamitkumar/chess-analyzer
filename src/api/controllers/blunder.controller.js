@@ -434,39 +434,6 @@ class BlunderController {
         minor: allBlunders.filter(b => b.blunder_severity === 'minor').length
       };
 
-      // Top patterns (theme + phase combinations)
-      const patternMap = {};
-      allBlunders.forEach(b => {
-        const key = `${b.tactical_theme || 'unknown'}_${b.phase}`;
-        if (!patternMap[key]) {
-          patternMap[key] = {
-            phase: b.phase,
-            theme: b.tactical_theme || 'unknown',
-            occurrences: 0,
-            totalLoss: 0,
-            learned: 0,
-            blunders: []
-          };
-        }
-        patternMap[key].occurrences++;
-        patternMap[key].totalLoss += b.centipawn_loss;
-        if (b.learned) patternMap[key].learned++;
-        patternMap[key].blunders.push(b);
-      });
-
-      const topPatterns = Object.values(patternMap)
-        .map(p => ({
-          occurrences: p.occurrences,
-          avgLoss: Math.round(p.totalLoss / p.occurrences),
-          phase: p.phase,
-          theme: p.theme,
-          learned: p.learned === p.occurrences,
-          learnedCount: p.learned,
-          lastOccurrence: p.blunders[0].date // newest game first
-        }))
-        .sort((a, b) => b.occurrences - a.occurrences)
-        .slice(0, 10);
-
       // Learning progress
       const learnedBlunders = allBlunders.filter(b => b.learned).length;
       const unlearnedBlunders = totalBlunders - learnedBlunders;
@@ -514,7 +481,6 @@ class BlunderController {
         byPhase: phaseStats,
         byTheme,
         bySeverity,
-        topPatterns,
         learningProgress: {
           learnedCount: learnedBlunders,
           unlearnedCount: unlearnedBlunders,

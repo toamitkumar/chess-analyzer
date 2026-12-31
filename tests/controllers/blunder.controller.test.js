@@ -462,7 +462,6 @@ describe('BlunderController', () => {
           byPhase: expect.any(Object),
           byTheme: expect.any(Array),
           bySeverity: expect.any(Object),
-          topPatterns: expect.any(Array),
           learningProgress: expect.objectContaining({
             learnedCount: 1,
             unlearnedCount: 1,

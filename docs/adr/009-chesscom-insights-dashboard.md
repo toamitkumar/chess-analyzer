@@ -719,6 +719,7 @@ The column `tactical_theme` now holds what the move cost (`src/models/blunder-ca
 - The cause is an estimate. In a test on 94 blunders and mistakes, a search with 4 times more nodes gave the same cause for 81.
 - It does not name patterns such as forks and pins. A pattern needs a check with tests on real positions before the page can show it.
 - `position_type` is not filled any more. It used the material of White for both players.
+- The Blunders page has no table "Top Patterns to Study" and no link to the learning path. The table repeated the counts and gave no advice, and no puzzles are stored. "What to work on" gives the advice (ADR 013).
 - Games that were analysed before this date have no cause. Upload them again.
 
 ## Related ADRs

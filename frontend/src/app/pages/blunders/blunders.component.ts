@@ -59,15 +59,6 @@ interface DashboardData {
     moderate: number;
     minor: number;
   };
-  topPatterns: Array<{
-    occurrences: number;
-    avgLoss: number;
-    phase: string;
-    theme: string;
-    learned: boolean;
-    learnedCount: number;
-    lastOccurrence: string;
-  }>;
   learningProgress: {
     learnedCount: number;
     unlearnedCount: number;
@@ -334,52 +325,6 @@ interface DashboardData {
             </div>
           </div>
 
-          <!-- Top Patterns Table -->
-          <div class="rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-2xl hover:shadow-glow-success hover:border-success/50 transition-all duration-500 backdrop-blur-sm overflow-hidden animate-slide-up" style="animation-delay: 0.2s;">
-            <div class="p-4 sm:p-6 bg-gradient-to-br from-success/5 to-transparent">
-              <div class="flex items-center justify-between mb-4">
-                <h3 class="text-lg sm:text-xl font-bold text-gradient">Top Patterns to Study</h3>
-                <a routerLink="/learning-path" class="text-sm text-primary hover:underline flex items-center gap-1">
-                  View Learning Path →
-                </a>
-              </div>
-              <div class="relative w-full overflow-auto">
-                <table class="w-full caption-bottom text-xs sm:text-sm">
-                  <thead class="[&_tr]:border-b">
-                    <tr class="border-b transition-colors hover:bg-muted/50">
-                      <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Pattern</th>
-                      <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Occurrences</th>
-                      <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Avg Loss</th>
-                      <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody class="[&_tr:last-child]:border-0">
-                    <tr *ngFor="let pattern of dashboardData.topPatterns" class="border-b transition-colors hover:bg-muted/50">
-                      <td class="p-4 align-middle">
-                        <div>
-                          <div class="font-medium">{{ causeName(pattern.theme) }}, {{ pattern.phase }}</div>
-                          <div class="text-xs text-muted-foreground mt-1">{{ formatDate(pattern.lastOccurrence) }}</div>
-                        </div>
-                      </td>
-                      <td class="p-4 align-middle">{{ pattern.occurrences }}</td>
-                      <td class="p-4 align-middle">
-                        <span [class]="getSeverityClass(pattern.avgLoss)">{{ pattern.avgLoss }} CP</span>
-                      </td>
-                      <td class="p-4 align-middle">
-                        <span *ngIf="pattern.learned" class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 border-transparent bg-green-100 text-green-800">
-                          ✓ Mastered
-                        </span>
-                        <span *ngIf="!pattern.learned" class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 border-transparent bg-yellow-100 text-yellow-800">
-                          📚 Study ({{ pattern.learnedCount}}/{{ pattern.occurrences }})
-                        </span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
           <!-- Blunders and mistakes -->
           <section #listTop class="scroll-mt-24 rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-2xl backdrop-blur-sm overflow-hidden animate-slide-up" style="animation-delay: 0.3s;">
             <div class="p-4 sm:p-6 bg-gradient-to-br from-accent/5 to-transparent">
@@ -512,13 +457,6 @@ export class BlundersComponent implements OnInit {
     if (diffDays < 7) return `${diffDays} days ago`;
     if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`;
     return date.toLocaleDateString();
-  }
-
-  getSeverityClass(cpLoss: number): string {
-    if (cpLoss >= 500) return 'text-red-600 font-semibold';
-    if (cpLoss >= 300) return 'text-orange-600 font-medium';
-    if (cpLoss >= 150) return 'text-yellow-600';
-    return 'text-muted-foreground';
   }
 
   toggleTooltip(event: Event): void {

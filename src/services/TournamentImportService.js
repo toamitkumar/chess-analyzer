@@ -22,6 +22,8 @@ const ANALYSIS_TABLES = [
   'analysis', 'alternative_moves', 'position_evaluations',
   'blunder_details', 'tactical_opportunities', 'opponent_blunders'
 ];
+// One more when the analysis stores something new or different: games from before are then analysed again when they are uploaded again
+const ANALYSIS_VERSION = 2;
 const JOB_LIFETIME_MS = 60 * 60 * 1000;
 const isColor = value => value === 'white' || value === 'black';
 
@@ -239,7 +241,7 @@ class TournamentImportService {
     return {
       ...round, white, black, whiteElo, blackElo, result, pgn: chess.pgn(),
       timeClass: tournament.timeClass || timeClassOf(round.timeControl),
-      movesHash: crypto.createHash('sha256').update(`${round.color} ${round.moves.join(' ')}`).digest('hex')
+      movesHash: crypto.createHash('sha256').update(`${ANALYSIS_VERSION} ${round.color} ${round.moves.join(' ')}`).digest('hex')
     };
   }
 

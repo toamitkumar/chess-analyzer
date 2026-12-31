@@ -433,16 +433,15 @@ class ChessAnalyzer {
           let categorization = null;
           if (isBlunder || isMistake || isInaccuracy) {
             try {
-              const tempChess = new Chess(beforeFen);
               categorization = this.blunderCategorizer.categorizeBlunder({
                 fen: beforeFen,
                 moveNumber: Math.ceil((i + 1) / 2),
-                playerMove: playedMoveUci,
-                bestMove: beforeEval.bestMove,
+                playedLine: [playedMoveUci, ...(afterEval.line || [])],
+                bestLine: beforeEval.line || [],
                 evaluationBefore: evalBeforeMover, // From mover's perspective
                 evaluationAfter: evalAfterMover, // From mover's perspective
                 centipawnLoss: centipawnLoss
-              }, tempChess);
+              });
             } catch (error) {
               console.warn(`Failed to categorize move ${i + 1}:`, error.message);
             }
@@ -566,6 +565,8 @@ class ChessAnalyzer {
       
       let bestMove = '';
       let evaluation = 0;
+      let expected = []; // the moves the engine expects from here, in UCI
+      let rest = ''; // output arrives in pieces that can end in the middle of a line
       let resolved = false;
       let engineReady = false;
       
@@ -574,15 +575,15 @@ class ChessAnalyzer {
           engine.kill();
           this.activeProcesses.delete(engine);
           resolved = true;
-          resolve({ bestMove: bestMove || 'e4', evaluation });
+          resolve({ bestMove: bestMove || 'e4', evaluation, line: expected });
         }
       }, 10000);
       
       this.timeouts.add(timeout);
       
       const dataHandler = (data) => {
-        const output = data.toString();
-        const lines = output.split('\n');
+        const lines = (rest + data.toString()).split('\n');
+        rest = lines.pop();
         
         for (const line of lines) {
           if (line.includes('uciok')) {
@@ -604,6 +605,10 @@ class ChessAnalyzer {
             }
           }
           
+          // A bound is a guess in between, with a line of one or two moves
+          const moves = line.includes('bound') ? null : line.match(/ pv (.+)/);
+          if (moves) expected = moves[1].trim().split(' ');
+
           if (line.startsWith('bestmove') && !resolved) {
             bestMove = line.split(' ')[1] || 'e4';
             clearTimeout(timeout);
@@ -611,7 +616,7 @@ class ChessAnalyzer {
             engine.kill();
             this.activeProcesses.delete(engine);
             resolved = true;
-            resolve({ bestMove, evaluation });
+            resolve({ bestMove, evaluation, line: expected });
             return;
           } else if (line.includes('score cp')) {
             const match = line.match(/score cp (-?\d+)/);
@@ -650,7 +655,7 @@ class ChessAnalyzer {
           clearTimeout(timeout);
           this.timeouts.delete(timeout);
           resolved = true;
-          resolve({ bestMove: bestMove || 'e4', evaluation });
+          resolve({ bestMove: bestMove || 'e4', evaluation, line: expected });
         }
       });
 
@@ -785,17 +790,16 @@ class ChessAnalyzer {
         let categorization = null;
         if (isBlunder) {
           try {
-            const tempChess = new Chess(beforeFen);
             const playedMoveUci = moveResult.from + moveResult.to + (moveResult.promotion || '');
             categorization = this.blunderCategorizer.categorizeBlunder({
               fen: beforeFen,
               moveNumber: Math.ceil((i + 1) / 2),
-              playerMove: playedMoveUci,
-              bestMove: beforeEval.bestMove,
+              playedLine: [playedMoveUci, ...(afterEval.line || [])],
+              bestLine: beforeEval.line || [],
               evaluationBefore: evalBeforeMover,
               evaluationAfter: evalAfterMover,
               centipawnLoss: cappedCentipawnLoss
-            }, tempChess);
+            });
           } catch (error) {
             console.warn(`Failed to categorize blunder at move ${i + 1}:`, error.message);
           }

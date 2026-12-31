@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClientModule } from '@angular/common/http';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { LayoutComponent } from '../../components/layout/layout.component';
+import { causeName } from '../../constants/blunder-causes';
 import { TimeClassTabsComponent } from '../../components/time-class-tabs.component';
 import {
   ChessApiService,
@@ -320,11 +321,11 @@ interface BlunderDashboardData {
 
                 <!-- Top Themes -->
                 <div *ngIf="blunderData.byTheme.length" class="space-y-2">
-                  <h4 class="text-xs sm:text-sm font-semibold text-muted-foreground uppercase tracking-wide">Top Themes</h4>
-                  <div *ngFor="let theme of blunderData.byTheme.slice(0, 4)" class="flex items-center justify-between p-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors">
+                  <h4 class="text-xs sm:text-sm font-semibold text-muted-foreground uppercase tracking-wide">What the blunders cost</h4>
+                  <div *ngFor="let theme of blunderData.byTheme.slice(0, 5)" class="flex items-center justify-between p-2 rounded-lg bg-muted/20 hover:bg-muted/30 transition-colors">
                     <div class="flex items-center gap-2">
-                      <span class="w-2 h-2 rounded-full" [ngClass]="getThemeColor(theme.theme)"></span>
-                      <span class="text-xs sm:text-sm font-medium capitalize">{{ formatTheme(theme.theme) }}</span>
+                      <span class="w-2 h-2 rounded-full bg-orange-500"></span>
+                      <span class="text-xs sm:text-sm font-medium">{{ causeName(theme.theme) }}</span>
                     </div>
                     <div class="text-right">
                       <span class="text-xs sm:text-sm font-bold">{{ theme.count }}</span>
@@ -663,22 +664,10 @@ export class InsightsComponent implements OnInit {
     if (load === this.lastLoad) this.loading = false;
   }
 
+  readonly causeName = causeName;
+
   formatTheme(theme: string): string {
     return theme.replace(/_/g, ' ');
-  }
-
-  getThemeColor(theme: string): string {
-    const colors: { [key: string]: string } = {
-      'hanging_piece': 'bg-red-500',
-      'fork': 'bg-orange-500',
-      'pin': 'bg-yellow-500',
-      'skewer': 'bg-purple-500',
-      'discovered_attack': 'bg-blue-500',
-      'back_rank': 'bg-pink-500',
-      'trapped_piece': 'bg-indigo-500',
-      'overloaded_piece': 'bg-teal-500'
-    };
-    return colors[theme] || 'bg-gray-500';
   }
 
   getTacticTypes(): string[] {

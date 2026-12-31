@@ -63,7 +63,7 @@ async function loadGames(db, userId) {
     JOIN games g ON g.id = a.game_id WHERE g.user_id = ? ORDER BY a.game_id, a.move_number
   `, [userId]);
   const blunders = await db.all(`
-    SELECT bd.id, bd.learned, bd.game_id, bd.move_number, bd.player_move, bd.best_move, bd.centipawn_loss FROM blunder_details bd
+    SELECT bd.id, bd.learned, bd.game_id, bd.move_number, bd.player_move, bd.best_move, bd.centipawn_loss, bd.tactical_theme FROM blunder_details bd
     JOIN games g ON g.id = bd.game_id
     WHERE g.user_id = ? AND bd.player_color = g.user_color AND bd.is_blunder = TRUE ORDER BY bd.centipawn_loss DESC
   `, [userId]);
@@ -94,11 +94,14 @@ async function loadGames(db, userId) {
       accuracy: own.length ? AccuracyCalculator.calculateAccuracy(own.reduce((sum, row) => sum + (row.centipawn_loss || 0), 0) / own.length) : null,
       phases: phaseStats(own, game.user_color),
       winningUntil: winningUntil(rows, moves, game.user_color),
+      // of every blunder; the positions below are only the costliest
+      causes: mistakes.reduce((counts, row) => ({ ...counts, [row.tactical_theme]: (counts[row.tactical_theme] || 0) + 1 }), {}),
       positions: mistakes.slice(0, POSITIONS_PER_GAME).sort((a, b) => a.move_number - b.move_number).map(row => ({
         id: row.id,
         studied: Boolean(row.learned),
         move: Math.ceil(row.move_number / 2),
         phase: phaseOfHalfMove(row.move_number),
+        cause: row.tactical_theme,
         played: row.player_move,
         better: row.best_move,
         loss: row.centipawn_loss,

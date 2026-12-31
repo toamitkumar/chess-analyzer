@@ -23,7 +23,7 @@ async function game(tournamentId, n, color, loss, blunderAt) {
   await new GameStorageService(db, {}).storeAnalysisData(id, MOVES.map((move, i) => ({
     move_number: i + 1, move, best_move: 'a3', evaluation: 0, centipawn_loss: (i % 2 === 0) === (color === 'white') ? loss : 400,
     is_blunder: i + 1 === blunderAt, fen_before: `x ${i % 2 ? 'b' : 'w'} - - 0 1`,
-    categorization: i + 1 === blunderAt ? { phase: 'opening', tactical_theme: 'fork', position_type: 'tactical', blunder_severity: 'major', difficulty_level: 2 } : null
+    categorization: i + 1 === blunderAt ? { phase: 'opening', tactical_theme: 'lost_material', blunder_severity: 'major', difficulty_level: 2 } : null
   })), color);
 }
 
@@ -58,10 +58,10 @@ test('months are kept apart by time class, and a month without PGNs still has it
 
 test('only his own moves and blunders count', async () => {
   const [first, second] = (await buildReport(db, userId)).classes[0].tournaments[1].rounds.map(r => r.game);
-  expect(first).toMatchObject({ analysed: true, moves: 3, loss: 60, blunders: 1 });
-  expect(second).toMatchObject({ moves: 3, loss: 120, blunders: 0, positions: [] });
+  expect(first).toMatchObject({ analysed: true, moves: 3, loss: 60, blunders: 1, causes: { lost_material: 1 } });
+  expect(second).toMatchObject({ moves: 3, loss: 120, blunders: 0, causes: {}, positions: [] });
   // half-move 5 is White's third move; the link shows the position after 4 half-moves
-  expect(first.positions).toEqual([{ id: expect.any(Number), studied: false, move: 3, phase: 'opening', played: 'd4', better: 'a3', loss: 20, link: `https://lichess.org/analysis/pgn/${MOVES.join('_')}?color=white#4` }]);
+  expect(first.positions).toEqual([{ id: expect.any(Number), studied: false, move: 3, phase: 'opening', cause: 'lost_material', played: 'd4', better: 'a3', loss: 20, link: `https://lichess.org/analysis/pgn/${MOVES.join('_')}?color=white#4` }]);
   expect(first.links.chessCom).toBe('https://www.chess.com/analysis?pgn=e4%20c5%20Nf3%20d6%20d4%20cxd4');
 });
 
@@ -125,6 +125,17 @@ describe('coach page', () => {
     expect(html).not.toMatch(/undefined|NaN|\[object|>null</);
     // the three classical months with a rating draw a line; one month of blitz does not
     expect(html.match(/aria-label="Rating: [^"]*"/g)).toEqual(['aria-label="Rating: Jun 2026 1500, Sep 2026 1490"']);
+  });
+  test('a topic shows its advice and the puzzles; a topic without them shows neither', async () => {
+    const report = await buildReport(db, userId);
+    const item = { date: null, round: 1, link: 'https://lichess.org/x', text: 'move 5' };
+    report.classes[0].nextSteps = [
+      { title: 'Lost material', why: '6 of 11 blunders.', advice: 'Check first.', practice: { text: 'Puzzles', link: 'https://lichess.org/training/hangingPiece' }, items: [item] },
+      { title: 'For the coach', why: '5 of 11 blunders.', items: [item] }
+    ];
+    const html = renderCoachPage(report);
+    expect(html).toContain('<p>6 of 11 blunders. Check first. <a href="https://lichess.org/training/hangingPiece" target="_blank" rel="noopener noreferrer">Puzzles</a>.</p>');
+    expect(html).toContain('<p>5 of 11 blunders.</p>');
   });
   test('can leave out the opponents', async () => {
     const report = await buildReport(db, userId);

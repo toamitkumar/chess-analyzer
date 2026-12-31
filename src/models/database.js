@@ -355,10 +355,10 @@ class Database {
         player_move, best_move, alternative_moves,
         evaluation_before, evaluation_after, centipawn_loss,
         win_probability_before, win_probability_after,
-        tactical_theme, position_type, blunder_severity, difficulty_level,
+        tactical_theme, blunder_severity, difficulty_level,
         learned, review_count, mastery_score,
         is_blunder, is_mistake, is_inaccuracy, player_color
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const params = [
@@ -375,7 +375,6 @@ class Database {
       analysisData.win_probability_before ?? 50,
       analysisData.win_probability_after ?? 50,
       categorization.tactical_theme,
-      categorization.position_type,
       categorization.blunder_severity,
       categorization.difficulty_level,
       false, // learned

@@ -12,10 +12,7 @@
     "test:coverage": "jest --coverage",
     "test:clean": "rm -f data/chess_analysis_test.db data/test_*.db tests/data/*.db",
     "build": "cd frontend && npm install && npm run build --configuration production",
-    "download-puzzles": "node scripts/download-lichess-puzzles.js",
-    "import-puzzle-index": "node scripts/import-puzzle-index.js",
-    "test-import": "bash scripts/test-import.sh",
-    "import-production": "bash scripts/import-to-production.sh"
+    "test-import": "bash scripts/test-import.sh"
   },
   "engines": {
     "node": "20.x",
@@ -24,10 +21,7 @@
   "dependencies": {
     "@clerk/clerk-sdk-node": "^4.13.23",
     "@supabase/supabase-js": "^2.97.0",
-    "axios": "^1.13.5",
     "chess.js": "^1.0.0-beta.6",
-    "cli-progress": "^3.12.0",
-    "csv-parser": "^3.2.0",
     "dotenv": "^17.3.1",
     "express": "^4.22.1",
     "express-rate-limit": "^8.2.1",
@@ -35,8 +29,7 @@
     "node-html-parser": "^9.0.23",
     "pg": "^8.18.0",
     "pg-hstore": "^2.3.4",
-    "sqlite3": "^5.1.7",
-    "unbzip2-stream": "^1.4.3"
+    "sqlite3": "^5.1.7"
   },
   "devDependencies": {
     "@jest/globals": "^29.7.0",

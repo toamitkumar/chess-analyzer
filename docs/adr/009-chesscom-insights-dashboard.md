@@ -700,6 +700,28 @@ The insights APIs should be added to the **existing dashboard controller/service
 - Opponent analysis increases processing time ~50%
 - Should create GitHub issues for each sub-feature
 
+## Corrections of 2026-12-31
+
+**Causes replace the tactical themes of `blunder_details`.** The theme of a move came from pattern checks that did not work. The checks for a hanging piece and a fork asked for the moves of the wrong side, and the checks for a pin and a skewer were empty. "King safety" meant that the player gave check. Because of this, 45 of 49 blunders in a real collection had the label "positional error".
+
+The column `tactical_theme` now holds what the move cost (`src/models/blunder-cause.js`):
+
+| Value | Meaning |
+|---|---|
+| `allowed_mate` | The opponent has a forced mate after the move |
+| `gave_up_mate` | The player had a forced mate before the move, and not after it |
+| `lost_material` | The player has less material after the engine line, and the best move keeps more |
+| `missed_material` | The best move wins material, and the move that was played wins less or none |
+| `no_clear_cause` | None of these |
+
+- The app reads the cause from the two lines that the engine gives in the normal analysis. It needs no extra search.
+- It counts material at the first quiet position after 5 half-moves or more. The start or the end of an exchange does not count.
+- The cause is an estimate. In a test on 94 blunders and mistakes, a search with 4 times more nodes gave the same cause for 81.
+- It does not name patterns such as forks and pins. A pattern needs a check with tests on real positions before the page can show it.
+- `position_type` is not filled any more. It used the material of White for both players.
+- The Blunders page has no table "Top Patterns to Study" and no link to the learning path. The table repeated the counts and gave no advice, and the learning path is removed (ADR 010). "What to work on" gives the advice (ADR 013).
+- Games that were analysed before this date have no cause. Upload them again. The import knows them by `ANALYSIS_VERSION` in `TournamentImportService.js` and analyses them again.
+
 ## Related ADRs
 - ADR 007: Lichess Game Detail Layout
 - Future: ADR for rating system and player comparisons

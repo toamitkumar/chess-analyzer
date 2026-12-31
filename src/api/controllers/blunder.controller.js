@@ -434,42 +434,6 @@ class BlunderController {
         minor: allBlunders.filter(b => b.blunder_severity === 'minor').length
       };
 
-      // Top patterns (theme + phase combinations)
-      const patternMap = {};
-      allBlunders.forEach(b => {
-        const key = `${b.tactical_theme || 'unknown'}_${b.phase}`;
-        const description = `${b.tactical_theme || 'Unknown'} in ${b.phase}`;
-        if (!patternMap[key]) {
-          patternMap[key] = {
-            description,
-            phase: b.phase,
-            theme: b.tactical_theme || 'unknown',
-            occurrences: 0,
-            totalLoss: 0,
-            learned: 0,
-            blunders: []
-          };
-        }
-        patternMap[key].occurrences++;
-        patternMap[key].totalLoss += b.centipawn_loss;
-        if (b.learned) patternMap[key].learned++;
-        patternMap[key].blunders.push(b);
-      });
-
-      const topPatterns = Object.values(patternMap)
-        .map(p => ({
-          description: p.description,
-          occurrences: p.occurrences,
-          avgLoss: Math.round(p.totalLoss / p.occurrences),
-          phase: p.phase,
-          theme: p.theme,
-          learned: p.learned === p.occurrences,
-          learnedCount: p.learned,
-          lastOccurrence: p.blunders[0].date // newest game first
-        }))
-        .sort((a, b) => b.occurrences - a.occurrences)
-        .slice(0, 10);
-
       // Learning progress
       const learnedBlunders = allBlunders.filter(b => b.learned).length;
       const unlearnedBlunders = totalBlunders - learnedBlunders;
@@ -497,6 +461,7 @@ class BlunderController {
         moveNumber: Math.ceil(b.move_number / 2), // stored in half-moves
         link: linkBefore(b.pgn_content, b.user_color, b.move_number),
         phase: b.phase,
+        cause: b.tactical_theme,
         playerMove: b.player_move,
         bestMove: b.best_move,
         chanceBefore: b.win_probability_before,
@@ -516,7 +481,6 @@ class BlunderController {
         byPhase: phaseStats,
         byTheme,
         bySeverity,
-        topPatterns,
         learningProgress: {
           learnedCount: learnedBlunders,
           unlearnedCount: unlearnedBlunders,

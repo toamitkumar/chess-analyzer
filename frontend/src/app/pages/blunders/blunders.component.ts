@@ -4,6 +4,7 @@ import { RouterModule } from '@angular/router';
 import { HttpClientModule } from '@angular/common/http';
 import { LayoutComponent } from '../../components/layout/layout.component';
 import { ChessApiService, NextStep } from '../../services/chess-api.service';
+import { causeName } from '../../constants/blunder-causes';
 import { PagerComponent, pagesFor, pageWithin } from '../../components/pager.component';
 import { StatCardComponent } from '../../components/stat-card.component';
 import { AlertTriangle, BarChart, TrendingDown, CheckCircle } from 'lucide-angular';
@@ -17,6 +18,7 @@ interface ErrorMove {
   moveNumber: number;
   link: string | null;
   phase: string;
+  cause: string;
   playerMove: string;
   bestMove: string;
   chanceBefore: number;
@@ -57,16 +59,6 @@ interface DashboardData {
     moderate: number;
     minor: number;
   };
-  topPatterns: Array<{
-    description: string;
-    occurrences: number;
-    avgLoss: number;
-    phase: string;
-    theme: string;
-    learned: boolean;
-    learnedCount: number;
-    lastOccurrence: string;
-  }>;
   learningProgress: {
     learnedCount: number;
     unlearnedCount: number;
@@ -155,6 +147,14 @@ interface DashboardData {
           </span>
           <span aria-hidden="true" class="text-2xl">→</span>
         </a>
+        <!-- Same lines as the card, so that nothing below it moves when it comes -->
+        <div *ngIf="workOnLoading" role="status" class="panel border-accent/30 bg-gradient-to-br from-accent/10 to-transparent p-4 sm:p-6">
+          <span class="block text-sm font-medium text-muted-foreground">What to work on<span class="sr-only"> is loading</span></span>
+          <span aria-hidden="true" class="block motion-safe:animate-pulse">
+            <span class="flex h-7 sm:h-8 items-center"><span class="h-5 w-56 max-w-full rounded bg-muted"></span></span>
+            <span class="flex h-[3.75rem] sm:h-6 flex-col justify-around sm:justify-center"><span class="h-3 w-full sm:w-2/3 rounded bg-muted"></span><span class="h-3 w-full rounded bg-muted sm:hidden"></span><span class="h-3 w-1/2 rounded bg-muted sm:hidden"></span></span>
+          </span>
+        </div>
 
         <!-- Loading State -->
         <div *ngIf="loading" class="flex flex-col justify-center items-center py-12 sm:py-16 animate-fade-in">
@@ -307,20 +307,20 @@ interface DashboardData {
             <div class="group rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-2xl hover:shadow-glow-accent hover:border-accent/50 transition-all duration-500 backdrop-blur-sm overflow-hidden">
               <div class="p-4 sm:p-6 bg-gradient-to-br from-accent/5 to-transparent">
                 <div class="flex items-center gap-2 mb-4">
-                  <h3 class="text-lg sm:text-xl font-bold text-gradient">Top Tactical Themes</h3>
+                  <h3 class="text-lg sm:text-xl font-bold text-gradient">What the blunders cost</h3>
                   <div class="tooltip-wrapper" (click)="toggleTooltip($event)">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-muted-foreground cursor-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10"/>
                       <line x1="12" y1="16" x2="12" y2="12"/>
                       <line x1="12" y1="8" x2="12.01" y2="8"/>
                     </svg>
-                    <div class="tooltip-content">Most common tactical patterns in your blunders. Examples: hanging pieces, missed forks, pins, skewers. Focus on the top themes for improvement.</div>
+                    <div class="tooltip-content">Taken from the best lines of the engine after the move that was played and after the best move. It counts mates and material; it does not name patterns such as forks or pins.</div>
                   </div>
                 </div>
                 <div class="space-y-3">
                   <div *ngFor="let theme of dashboardData.byTheme.slice(0, 5)">
                     <div class="flex items-center justify-between text-sm mb-1">
-                      <span class="text-muted-foreground capitalize">{{ formatTheme(theme.theme) }}</span>
+                      <span class="text-muted-foreground">{{ causeName(theme.theme) }}</span>
                       <span class="font-medium">{{ theme.count }} ({{ theme.percentage }}%)</span>
                     </div>
                     <div class="w-full bg-secondary rounded-full h-2">
@@ -329,59 +329,6 @@ interface DashboardData {
                     <p class="text-xs text-muted-foreground mt-1">Avg: {{ theme.avgLoss }} CP</p>
                   </div>
                 </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Top Patterns Table -->
-          <div class="rounded-xl sm:rounded-2xl border-2 border-border/30 gradient-card text-card-foreground shadow-2xl hover:shadow-glow-success hover:border-success/50 transition-all duration-500 backdrop-blur-sm overflow-hidden animate-slide-up" style="animation-delay: 0.2s;">
-            <div class="p-4 sm:p-6 bg-gradient-to-br from-success/5 to-transparent">
-              <div class="flex items-center justify-between mb-4">
-                <h3 class="text-lg sm:text-xl font-bold text-gradient">Top Patterns to Study</h3>
-                <a routerLink="/learning-path" class="text-sm text-primary hover:underline flex items-center gap-1">
-                  View Learning Path →
-                </a>
-              </div>
-              <div class="relative w-full overflow-auto">
-                <table class="w-full caption-bottom text-xs sm:text-sm">
-                  <thead class="[&_tr]:border-b">
-                    <tr class="border-b transition-colors hover:bg-muted/50">
-                      <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Pattern</th>
-                      <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Occurrences</th>
-                      <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Avg Loss</th>
-                      <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Puzzles</th>
-                      <th class="h-12 px-4 text-left align-middle font-medium text-muted-foreground">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody class="[&_tr:last-child]:border-0">
-                    <tr *ngFor="let pattern of dashboardData.topPatterns" class="border-b transition-colors hover:bg-muted/50">
-                      <td class="p-4 align-middle">
-                        <div>
-                          <div class="font-medium capitalize">{{ pattern.description }}</div>
-                          <div class="text-xs text-muted-foreground mt-1">{{ formatDate(pattern.lastOccurrence) }}</div>
-                        </div>
-                      </td>
-                      <td class="p-4 align-middle">{{ pattern.occurrences }}</td>
-                      <td class="p-4 align-middle">
-                        <span [class]="getSeverityClass(pattern.avgLoss)">{{ pattern.avgLoss }} CP</span>
-                      </td>
-                      <td class="p-4 align-middle">
-                        <a [routerLink]="['/puzzles']" [queryParams]="{theme: pattern.theme}"
-                           class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-xs font-medium">
-                          🧩 {{ getPuzzleCount(pattern.theme) }} puzzles
-                        </a>
-                      </td>
-                      <td class="p-4 align-middle">
-                        <span *ngIf="pattern.learned" class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 border-transparent bg-green-100 text-green-800">
-                          ✓ Mastered
-                        </span>
-                        <span *ngIf="!pattern.learned" class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 border-transparent bg-yellow-100 text-yellow-800">
-                          📚 Study ({{ pattern.learnedCount}}/{{ pattern.occurrences }})
-                        </span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
               </div>
             </div>
           </div>
@@ -401,7 +348,7 @@ interface DashboardData {
                     <div class="flex flex-wrap items-center gap-2 mb-2">
                       <span class="badge capitalize" [class.badge-bad]="move.kind === 'blunder'">{{ move.kind }}</span>
                       <span class="text-sm font-bold text-foreground">Move {{ move.moveNumber }}</span>
-                      <span class="text-xs text-muted-foreground font-medium">vs {{ move.opponent }}, {{ move.phase }}</span>
+                      <span class="text-xs text-muted-foreground font-medium">vs {{ move.opponent }}, {{ move.phase }}. {{ causeName(move.cause) }}</span>
                     </div>
                     <div class="text-xs text-muted-foreground font-medium bg-muted/30 rounded-lg p-2">
                       <span class="font-semibold text-destructive">Played:</span> {{ move.playerMove }}
@@ -432,7 +379,7 @@ export class BlundersComponent implements OnInit {
   error: string | null = null;
   Math = Math;
   parseFloat = parseFloat;
-  puzzleCounts: Map<string, number> = new Map();
+  readonly causeName = causeName;
 
   // Lucide icons for stat cards
   AlertTriangle = AlertTriangle;
@@ -441,6 +388,7 @@ export class BlundersComponent implements OnInit {
   CheckCircle = CheckCircle;
 
   workOn: { timeClass: string | null; step: NextStep } | null = null;
+  workOnLoading = true;
 
   constructor(private apiService: ChessApiService) {}
 
@@ -451,8 +399,9 @@ export class BlundersComponent implements OnInit {
       next: report => {
         const group = report.classes.find(item => item.nextSteps.length);
         this.workOn = group ? { timeClass: group.timeClass, step: group.nextSteps[0] } : null;
+        this.workOnLoading = false;
       },
-      error: () => {}
+      error: () => { this.workOnLoading = false; }
     });
   }
 
@@ -464,8 +413,6 @@ export class BlundersComponent implements OnInit {
       next: (data) => {
         this.dashboardData = data;
         this.loading = false;
-        // Load puzzle counts for each theme
-        this.loadPuzzleCounts();
       },
       error: (err) => {
         this.error = err.message || 'Failed to load dashboard data';
@@ -473,42 +420,6 @@ export class BlundersComponent implements OnInit {
         console.error('Error loading blunders dashboard:', err);
       }
     });
-  }
-
-  loadPuzzleCounts(): void {
-    if (!this.dashboardData) return;
-    
-    // Use estimated counts - no API calls needed for display
-    this.dashboardData.topPatterns.forEach(pattern => {
-      this.puzzleCounts.set(pattern.theme, this.getEstimatedCount(pattern.theme));
-    });
-  }
-
-  getEstimatedCount(theme: string): number {
-    // Estimated puzzle counts based on Lichess database (~3M puzzles)
-    const estimates: Record<string, number> = {
-      'hanging_piece': 50000,
-      'fork': 80000,
-      'pin': 45000,
-      'skewer': 15000,
-      'discovered_attack': 25000,
-      'back_rank': 20000,
-      'trapped_piece': 10000,
-      'overloaded_piece': 8000,
-      'undefended_piece': 30000,
-      'positional_error': 100000,
-      'king_safety': 40000,
-      'bad_piece_placement': 15000,
-      'wrong_capture': 25000
-    };
-    return estimates[theme] || 5000;
-  }
-
-  getPuzzleCount(theme: string): string {
-    const count = this.puzzleCounts.get(theme);
-    if (!count) return '...';
-    if (count >= 1000) return Math.floor(count / 1000) + 'k+';
-    return count.toString();
   }
 
   getTrendText(): string {
@@ -545,10 +456,6 @@ export class BlundersComponent implements OnInit {
     return `${this.dashboardData.learningProgress.learnedCount} / ${this.dashboardData.learningProgress.totalCount} mastered`;
   }
 
-  formatTheme(theme: string): string {
-    return theme.replace(/_/g, ' ');
-  }
-
   formatDate(dateStr: string): string {
     const date = new Date(dateStr);
     const now = new Date();
@@ -560,13 +467,6 @@ export class BlundersComponent implements OnInit {
     if (diffDays < 7) return `${diffDays} days ago`;
     if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`;
     return date.toLocaleDateString();
-  }
-
-  getSeverityClass(cpLoss: number): string {
-    if (cpLoss >= 500) return 'text-red-600 font-semibold';
-    if (cpLoss >= 300) return 'text-orange-600 font-medium';
-    if (cpLoss >= 150) return 'text-yellow-600';
-    return 'text-muted-foreground';
   }
 
   toggleTooltip(event: Event): void {

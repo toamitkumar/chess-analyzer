@@ -114,7 +114,7 @@ function drawTournament(entry, nameOf, open) {
 const whenOf = item => `${item.date ? `${dates(item.date)}, ` : ''}round ${item.round}`;
 
 function drawStep(step) {
-  return `<li><strong>${esc(step.title)}</strong><p>${esc(step.why)}</p>${step.items.length ? `<ul class="positions">${step.items.map(item => `<li>${link(item.link, whenOf(item))}: ${esc(item.text)}</li>`).join('')}</ul>` : '<p>All examples have been studied.</p>'}</li>`;
+  return `<li><strong>${esc(step.title)}</strong><p>${esc(step.why)}${step.advice ? ` ${esc(step.advice)} ${link(step.practice.link, step.practice.text)}.` : ''}</p>${step.items.length ? `<ul class="positions">${step.items.map(item => `<li>${link(item.link, whenOf(item))}: ${esc(item.text)}</li>`).join('')}</ul>` : '<p>All examples have been studied.</p>'}</li>`;
 }
 
 function drawOpening(opening, tournaments, nameOf) {

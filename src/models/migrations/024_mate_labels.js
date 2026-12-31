@@ -8,7 +8,6 @@
  * Related: docs/adr/006-lichess-evaluation-alignment.md
  */
 
-const { Chess } = require('chess.js');
 const TacticalDetector = require('../tactical-detector');
 const WinProbability = require('../win-probability');
 const BlunderCategorizer = require('../blunder-categorizer');
@@ -71,14 +70,11 @@ class Migration024 {
   }
 
   categorize(row, before, after) {
-    const uci = san => {
-      const { from, to, promotion = '' } = new Chess(row.fen_before).move(san);
-      return from + to + promotion;
-    };
+    // The cause of these moves is a mate, which the evaluations show without the lines of the engine
     return new BlunderCategorizer().categorizeBlunder({
-      fen: row.fen_before, moveNumber: Math.ceil(row.move_number / 2), playerMove: uci(row.move), bestMove: uci(row.best_move),
+      fen: row.fen_before, moveNumber: Math.ceil(row.move_number / 2), playedLine: [], bestLine: [],
       evaluationBefore: before, evaluationAfter: after, centipawnLoss: row.centipawn_loss
-    }, new Chess(row.fen_before));
+    });
   }
 
   async down() {} // the old labels were wrong; there is nothing to go back to

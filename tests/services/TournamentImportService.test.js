@@ -1,3 +1,5 @@
+const crypto = require('crypto');
+const { Chess } = require('chess.js');
 const { getDatabase } = require('../../src/models/database');
 const TournamentImportService = require('../../src/services/TournamentImportService');
 const GameStorageService = require('../../src/services/GameStorageService');
@@ -150,6 +152,18 @@ describe('TournamentImportService', () => {
     expect(await games()).toHaveLength(0);
     analysis.fail = false;
     expect(await run()).toEqual(['imported', 'imported']);
+  });
+
+  test('a game from before the last change of the analysis is analysed again, in its place', async () => {
+    await run();
+    const [first] = await db.all('SELECT * FROM games WHERE user_id = ? ORDER BY id', [userId]);
+    const moves = new Chess();
+    moves.loadPgn(first.pgn_content);
+    const before = crypto.createHash('sha256').update(`${first.user_color} ${moves.history().join(' ')}`).digest('hex');
+    await db.run('UPDATE games SET moves_hash = ? WHERE id = ?', [before, first.id]);
+    expect(await run()).toEqual(['updated', 'unchanged']);
+    expect(await run()).toEqual(['unchanged', 'unchanged']);
+    expect((await db.all('SELECT id FROM games WHERE user_id = ? ORDER BY id', [userId]))).toHaveLength(2);
   });
 
   test('an interrupted import is redone, not duplicated', async () => {

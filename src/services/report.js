@@ -28,6 +28,18 @@ function gameLinks(moves, color, halfMove = null) {
   };
 }
 
+/** Lichess at the position before a half-move; null when the PGN cannot be read. */
+function linkBefore(pgn, color, halfMove) {
+  const chess = new Chess();
+  try {
+    chess.loadPgn(pgn || '');
+  } catch {
+    return null;
+  }
+  const moves = chess.history();
+  return moves.length ? gameLinks(moves, color, halfMove - 1).lichess : null;
+}
+
 /**
  * The last position in which he was clearly winning; null if there was none.
  * Evaluations are stored from White's side (ADR 006).
@@ -231,4 +243,4 @@ async function buildReport(db, userId, { from = null, to = null } = {}) {
   return { player: entries.find(entry => entry.player)?.player || null, months: monthsWith(all), classes };
 }
 
-module.exports = { buildReport, findings, gameLinks, monthName };
+module.exports = { buildReport, findings, gameLinks, linkBefore, monthName };

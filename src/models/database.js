@@ -320,8 +320,8 @@ class Database {
       // New Lichess/Chess.com style fields
       analysisData.move_quality || null,
       analysisData.move_accuracy || null,
-      analysisData.win_probability_before || null,
-      analysisData.win_probability_after || null,
+      analysisData.win_probability_before ?? null,
+      analysisData.win_probability_after ?? null,
       analysisData.is_best || false,
       analysisData.is_excellent || false,
       analysisData.is_good || false
@@ -372,8 +372,8 @@ class Database {
       analysisData.evaluation_before || analysisData.evaluation || 0,
       analysisData.evaluation || 0,
       analysisData.centipawn_loss || 0,
-      analysisData.win_probability_before || 50,
-      analysisData.win_probability_after || 50,
+      analysisData.win_probability_before ?? 50,
+      analysisData.win_probability_after ?? 50,
       categorization.tactical_theme,
       categorization.position_type,
       categorization.blunder_severity,

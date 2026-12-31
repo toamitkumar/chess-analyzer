@@ -1508,6 +1508,7 @@ See GitHub Issue #XX for tracking and discussion of these options.
 |------|---------|---------|--------|
 | 2026-01-12 | 1.0 | Initial proposal | Development Team |
 | 2026-12-25 | 1.1 | Three corrections, see "Corrections of 2026-12-25" | Development Team |
+| 2026-12-31 | 1.2 | Mate rule and Blunders page, see "Corrections of 2026-12-31" | Development Team |
 
 ## Corrections of 2026-12-25
 
@@ -1527,3 +1528,19 @@ Compared with all moves of two annotated reference games (games 4 and 1 above, 1
 | Smaller errors by Lichess that were missed | 7 | 8 |
 
 Games analysed before this date keep their old numbers until they are analysed again.
+
+## Corrections of 2026-12-31
+
+1. **Forced mates follow the Lichess rule in full.** A move that allows a forced mate is an inaccuracy below -9.99, a mistake below -7.00 and a blunder otherwise. A move that gives up a forced mate is judged the same way by the advantage that is left. Before, the step at 7.00 was missing, and giving up a mate was judged by winning chances alone. Migration 024 corrects the labels of stored games; it needs no new analysis.
+2. **The Blunders page lists mistakes too, each with its label and the winning chance before and after the move.** The figures still count only blunders. The worst blunder is the one that lost the most winning chance: the loss in centipawns is cut off at 500 and is just as high in a game that is already lost.
+3. **Labels follow Lichess and not Chess.com.** Chess.com also uses the rating of the player, and does not publish its formula. The page says so.
+
+Compared with the labels of Lichess in 25 public games that were not used to set the limits (1,768 moves, before these corrections):
+
+| | Moves |
+|---|---|
+| Blunders here that are blunders on Lichess | 111 of 124 |
+| Blunders here that are at least mistakes on Lichess | 120 of 124 |
+| Blunders on Lichess that are found here | 111 of 118 |
+
+The same games with the corrected mate rule give the same three totals.

@@ -79,8 +79,9 @@ const AnalysisConfig = {
     // Any evaluation >= this is considered a forced mate
     MATE_THRESHOLD: 9000,     // ±9000cp = mate detected
 
-    // Below minus this, a position counts as lost before the mate appears (Lichess: 999)
-    LOST_BEFORE_MATE: 999,
+    // Beyond these, a game counts as (nearly) decided without the mate (Lichess: 999 and 700)
+    DECIDED_BY_MATE: 999,
+    NEARLY_DECIDED_BY_MATE: 700,
 
     // Position contestability threshold
     // Moves in positions beyond this are only classified if significant

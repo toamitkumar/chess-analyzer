@@ -179,7 +179,10 @@ describe('TournamentImportService', () => {
     for (let i = 1; i <= 7; i++) await db.insertAnalysis(id, { move_number: i, move: 'x' });
     expect(await run({ text: g1 })).toEqual(['imported']);
     expect(await games()).toMatchObject([{ id, round: '1', white_player: 'Rival One' }]);
-    expect(analysis.calls).toBe(0);
+    // Nothing says which version made the old analysis, so it is made again, one time
+    expect(analysis.calls).toBe(1);
+    expect((await db.get('SELECT COUNT(*) AS c FROM analysis WHERE game_id = ?', [id])).c).toBe(7);
+    expect(await run({ text: g1 })).toEqual(['unchanged']);
   });
 
   test.each([[false], [true]])('old uploads keep their move figures after a link-only import (already broken: %s)', async broken => {
@@ -191,9 +194,15 @@ describe('TournamentImportService', () => {
     const figures = async () => (await buildReport(db, userId)).classes[0].moves.games;
     if (broken) await service.saveTournament(await service.chessResults.load(LINK, await service.playerOf(userId)), userId);
     expect(await figures()).toBe(broken ? 0 : 1);
-    await run({ text: '' });
+    // The figures stay also when the engine fails; the next import tries again
+    analysis.fail = true;
+    expect(await run({ text: '' })).toEqual(['failed']);
+    expect(await figures()).toBe(1);
+    analysis.fail = false;
+    analysis.calls = 0;
+    expect(await run({ text: g1 })).toEqual(['updated']);
     const all = await games();
-    expect({ after: await figures(), rows: all.length, id: all[0].id, round: all[0].round, engine: analysis.calls }).toEqual({ after: 1, rows: 1, id: g.id, round: '1', engine: 0 });
+    expect({ after: await figures(), rows: all.length, id: all[0].id, round: all[0].round, engine: analysis.calls }).toEqual({ after: 1, rows: 1, id: g.id, round: '1', engine: 1 });
   });
 
   test('the link alone is enough, and every round counts', async () => {
@@ -259,6 +268,18 @@ describe('TournamentImportService', () => {
     const report = await check();
     expect(report).toMatchObject({ timeControl: '15+5', timeClass: 'rapid', startDate: '2026.11.22', endDate: '2026.11.22' });
     expect(report.rounds.map(r => [r.color, r.outcome, r.played, r.date])).toEqual([[null, 'win', false, '2026.11.22'], ['black', 'win', true, '2026.11.22']]);
+  });
+
+  test.each([
+    ['Rapid', '90 minutes with 30 second increment from move 1', 'classical'],
+    ['Blitz', '60 min + 30 sec', 'classical'],
+    ['Rapid', '15 mins + 5 sec', 'rapid'],
+    ['Standard', '1 hour 30 minutes', 'classical'],
+    ['Standard', '45 min + 5 sec', 'classical']
+  ])('the word "%s" on chess-results with "%s" is %s', async (speed, timeText, expected) => {
+    Object.assign(data, { speed, timeText });
+    fresh();
+    expect((await check()).timeClass).toBe(expected);
   });
 
   test('with the details hidden, the title still tells rapid from blitz', async () => {

@@ -147,6 +147,14 @@ interface DashboardData {
           </span>
           <span aria-hidden="true" class="text-2xl">→</span>
         </a>
+        <!-- Same lines as the card, so that nothing below it moves when it comes -->
+        <div *ngIf="workOnLoading" role="status" class="panel border-accent/30 bg-gradient-to-br from-accent/10 to-transparent p-4 sm:p-6">
+          <span class="block text-sm font-medium text-muted-foreground">What to work on<span class="sr-only"> is loading</span></span>
+          <span aria-hidden="true" class="block motion-safe:animate-pulse">
+            <span class="flex h-7 sm:h-8 items-center"><span class="h-5 w-56 max-w-full rounded bg-muted"></span></span>
+            <span class="flex h-[3.75rem] sm:h-6 flex-col justify-around sm:justify-center"><span class="h-3 w-full sm:w-2/3 rounded bg-muted"></span><span class="h-3 w-full rounded bg-muted sm:hidden"></span><span class="h-3 w-1/2 rounded bg-muted sm:hidden"></span></span>
+          </span>
+        </div>
 
         <!-- Loading State -->
         <div *ngIf="loading" class="flex flex-col justify-center items-center py-12 sm:py-16 animate-fade-in">
@@ -380,6 +388,7 @@ export class BlundersComponent implements OnInit {
   CheckCircle = CheckCircle;
 
   workOn: { timeClass: string | null; step: NextStep } | null = null;
+  workOnLoading = true;
 
   constructor(private apiService: ChessApiService) {}
 
@@ -390,8 +399,9 @@ export class BlundersComponent implements OnInit {
       next: report => {
         const group = report.classes.find(item => item.nextSteps.length);
         this.workOn = group ? { timeClass: group.timeClass, step: group.nextSteps[0] } : null;
+        this.workOnLoading = false;
       },
-      error: () => {}
+      error: () => { this.workOnLoading = false; }
     });
   }
 
